@@ -58,7 +58,7 @@ Monitoreo-temperatura-y-humedad/
 ├── client/
 │   ├── app.py             # Ventana Tkinter
 │   ├── api_client.py      # Consultas HTTP
-│   ├── charts.py          # Gráficas
+│   ├── charts.py          # Gráfica de temperatura reutilizable
 │   └── requirements.txt
 ├── tests/
 ├── docs/
@@ -240,10 +240,35 @@ curl -s 'http://127.0.0.1:5000/mediciones?desde=2026-11-27&hasta=2026-11-28'
 
 Contrato acordado con Oscar (MDS-44): los controles Tkinter deben omitir el parámetro al limpiar, enviar solo los extremos diligenciados, mostrar el error 400 y distinguir `[]` de un fallo de conexión. La rama de MDS-44 aún no está publicada; su integración y la verificación visual de Aplicar/Limpiar quedan pendientes en este PR.
 
+### Gráfica de temperatura implementada (MDS-45)
+
+`client/charts.py` ofrece una gráfica de líneas reutilizable para Tkinter con Matplotlib y `FigureCanvasTkAgg`:
+
+- `GraficaTemperatura` crea una sola `Figure` y un solo `Axes`; cada llamada a `actualizar()` limpia y redibuja esos mismos objetos, sin acumular figuras en cada refresco.
+- `preparar_datos_temperatura()` ordena las lecturas por `medida_en` y desempata por `id`, aunque el historial llegue desordenado.
+- Acepta `desde` y `hasta` opcionales (`date`, `datetime` o texto ISO 8601) para respetar el intervalo filtrado. Las fechas sin hora cubren el día completo en `America/Bogota`, igual que `GET /mediciones`.
+- El eje horizontal es temporal y muestra hora local de `America/Bogota`; el eje vertical representa temperatura en °C.
+- Sin datos para el intervalo, el área de la gráfica muestra `No hay datos de temperatura para el intervalo seleccionado.` sin lanzar errores ni bloquear la ventana.
+- Las filas incompletas o con valores inválidos se omiten para no romper la interfaz.
+
+Uso previsto desde la ventana Tkinter:
+
+```python
+from client.charts import GraficaTemperatura
+
+grafica = GraficaTemperatura(contenedor)
+grafica.widget.pack(fill="both", expand=True)
+# Tras consultar GET /mediciones y aplicar o limpiar el filtro:
+grafica.actualizar(historial, desde=desde, hasta=hasta)
+```
+
+Pruebas del componente: `python -m unittest tests.test_grafica_temperatura -v`.
+
 ## Requisitos
 
 - Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar).
 - Tkinter disponible (`python -m tkinter`); en Linux puede requerir instalar Tk con el gestor de paquetes.
+- Matplotlib para el cliente (`client/requirements.txt`); el dispositivo y el servidor no lo necesitan.
 - Raspberry Pi con GrovePi y Python compatibles con el sistema del laboratorio. No necesita Flask ni Matplotlib.
 
 ## Instalación y ejecución (previstas)
