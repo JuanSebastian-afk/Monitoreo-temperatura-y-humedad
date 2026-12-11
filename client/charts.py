@@ -109,7 +109,10 @@ def _leer_temperatura(valor: object) -> float:
 
 
 def _leer_humedad(valor: object) -> float:
-    return _leer_numero(valor, "humedad")
+    humedad = _leer_numero(valor, "humedad")
+    if humedad < 0 or humedad > 100:
+        raise ValueError("humedad fuera de rango")
+    return humedad
 
 
 def _leer_id(medicion: Mapping[str, object], indice: int) -> tuple[int, int]:
