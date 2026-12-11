@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from flask import Flask, jsonify, request
 
@@ -14,6 +16,8 @@ from server import database
 TEMPERATURA_MIN_C = 0.0
 TEMPERATURA_MAX_C = 50.0
 CAMPOS_OBLIGATORIOS = ("temperatura", "humedad", "medida_en")
+PATRON_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ZONA_BOGOTA = ZoneInfo("America/Bogota")
 
 
 def crear_app(db_path: str | Path | None = None) -> Flask:
@@ -61,8 +65,18 @@ def crear_app(db_path: str | Path | None = None) -> Flask:
     @app.get("/mediciones")
     def listar_mediciones():
         try:
+            desde_utc, hasta_utc = _limites_utc(
+                request.args.get("desde"),
+                request.args.get("hasta"),
+            )
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+
+        try:
             mediciones = database.consultar_mediciones(
-                db_path=app.config["DB_PATH"]
+                desde=desde_utc,
+                hasta=hasta_utc,
+                db_path=app.config["DB_PATH"],
             )
         except (sqlite3.Error, OSError):
             app.logger.exception("No se pudo consultar el historial")
@@ -96,6 +110,49 @@ def _validar_medicion(payload: object) -> tuple[float, float, str]:
         raise ValueError("humedad debe estar entre 0 y 100")
 
     return temperatura, humedad, _fecha_utc(payload["medida_en"], "medida_en")
+
+
+def _limites_utc(
+    desde: str | None,
+    hasta: str | None,
+) -> tuple[str | None, str | None]:
+    """Convierte días de America/Bogota a límites UTC inclusivo/exclusivo."""
+    fecha_desde = _fecha_dia(desde, "desde")
+    fecha_hasta = _fecha_dia(hasta, "hasta")
+    if (
+        fecha_desde is not None
+        and fecha_hasta is not None
+        and fecha_desde > fecha_hasta
+    ):
+        raise ValueError("desde no puede ser posterior a hasta")
+
+    limite_desde = (
+        _inicio_dia_utc(fecha_desde) if fecha_desde is not None else None
+    )
+    limite_hasta = (
+        _inicio_dia_utc(fecha_hasta + timedelta(days=1))
+        if fecha_hasta is not None
+        else None
+    )
+    return limite_desde, limite_hasta
+
+
+def _fecha_dia(valor: str | None, campo: str) -> date | None:
+    """Valida ``AAAA-MM-DD``; vacío o ausente significa sin límite."""
+    if valor is None or not valor.strip():
+        return None
+    texto = valor.strip()
+    if not PATRON_FECHA.fullmatch(texto):
+        raise ValueError(f"{campo} debe tener formato AAAA-MM-DD")
+    try:
+        return date.fromisoformat(texto)
+    except ValueError as error:
+        raise ValueError(f"{campo} no es una fecha válida") from error
+
+
+def _inicio_dia_utc(dia: date) -> str:
+    instante = datetime.combine(dia, time.min, tzinfo=ZONA_BOGOTA)
+    return instante.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _numero(valor: object, campo: str) -> float:
