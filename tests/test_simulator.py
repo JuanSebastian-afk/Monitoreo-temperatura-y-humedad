@@ -3,6 +3,7 @@
 import io
 import json
 import math
+import os
 import re
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ from device.simulator import (
     TEMPERATURA_MIN_C,
     SalidaLocal,
     Simulador,
+    intervalo_predeterminado,
     main,
 )
 from server import database
@@ -45,6 +47,19 @@ class TransporteMemoria:
 
     def __init__(self):
         self.mediciones = []
+
+    def enviar(self, medicion):
+        self.mediciones.append(medicion)
+
+
+class ClienteHTTPFalso:
+    """Sustituye a ClienteHTTP y conserva lo que recibe del simulador."""
+
+    instancias = []
+
+    def __init__(self):
+        self.mediciones = []
+        ClienteHTTPFalso.instancias.append(self)
 
     def enviar(self, medicion):
         self.mediciones.append(medicion)
@@ -197,6 +212,39 @@ class SimuladorTest(unittest.TestCase):
             filas = database.consultar_mediciones(db_path=ruta)
             self.assertEqual(len(filas), 3)
             self.assertTrue(ruta.exists())
+
+    def test_intervalo_predeterminado_es_diez_segundos(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("INTERVALO_SEGUNDOS", None)
+            self.assertEqual(intervalo_predeterminado(), 10)
+
+    def test_cli_enviar_usa_el_cliente_http_del_dispositivo(self):
+        ClienteHTTPFalso.instancias = []
+        with mock.patch("device.api_client.ClienteHTTP", ClienteHTTPFalso):
+            codigo = main(
+                [
+                    "--enviar",
+                    "--semilla",
+                    "7",
+                    "--cantidad",
+                    "3",
+                    "--intervalo",
+                    "0",
+                ]
+            )
+
+        self.assertEqual(codigo, 0)
+        self.assertEqual(len(ClienteHTTPFalso.instancias), 1)
+        mediciones = ClienteHTTPFalso.instancias[0].mediciones
+        self.assertEqual(len(mediciones), 3)
+        for medicion in mediciones:
+            self.assertEqual(
+                set(medicion), {"temperatura", "humedad", "medida_en"}
+            )
+            self.assertGreaterEqual(medicion["temperatura"], TEMPERATURA_MIN_C)
+            self.assertLessEqual(medicion["temperatura"], TEMPERATURA_MAX_C)
+            self.assertGreaterEqual(medicion["humedad"], HUMEDAD_MIN)
+            self.assertLessEqual(medicion["humedad"], HUMEDAD_MAX)
 
 
 if __name__ == "__main__":
