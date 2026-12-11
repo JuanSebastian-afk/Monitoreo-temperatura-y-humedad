@@ -24,6 +24,12 @@ RUTA_ESQUEMA = Path(__file__).with_name("schema.sql")
 VARIABLE_DB_PATH = "DB_PATH"
 RUTA_DB_PREDETERMINADA = Path(__file__).with_name("mediciones.db")
 
+SQL_HISTORICO = """
+SELECT id, temperatura, humedad, medida_en, recibida_en
+FROM mediciones
+ORDER BY medida_en, id
+"""
+
 
 def ruta_db(db_path: str | os.PathLike | None = None) -> Path:
     """Devuelve la ruta efectiva del archivo SQLite."""
@@ -102,6 +108,19 @@ def insertar_medicion(
             ),
         )
         return int(cursor.lastrowid)
+
+
+def consultar_mediciones(
+    db_path: str | os.PathLike | None = None,
+) -> list[dict[str, object]]:
+    """Devuelve el historial de más antigua a más reciente.
+
+    Ordena por ``medida_en`` y desempata por ``id`` ascendente. Una base
+    vacía produce una lista vacía.
+    """
+    with conexion_db(db_path) as conexion:
+        filas = conexion.execute(SQL_HISTORICO).fetchall()
+    return [dict(fila) for fila in filas]
 
 
 def ahora_utc() -> str:
