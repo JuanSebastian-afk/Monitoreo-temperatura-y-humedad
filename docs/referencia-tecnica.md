@@ -244,4 +244,20 @@ Pruebas del componente: `python -m unittest tests.test_grafica_temperatura -v`.
 
 La integración con el lector GrovePi de `device/sensor.py` (MDS-6) y con el envío HTTP (MDS-27) queda pendiente hasta que esas ramas se fusionen en `dev`; este cambio no modifica la adquisición ni el transporte.
 
-Pruebas: `python -m unittest tests.test_validacion -v`.
+Pruebas: `py -m unittest tests.test_validacion tests.test_reintentos tests.test_registro tests.test_recuperacion -v`.
+
+### Reintentos, registro y recuperación (MDS-20 / MDS-21)
+
+- `device/reintentos.py` reintenta una lectura nula, una excepción o un valor inválido hasta `intentos` veces (el primer intento cuenta) con `espera_segundos` entre fallos. Al agotarse, registra `muestra omitida` y devuelve `None` para que `ejecutar` continúe con la siguiente muestra. Antes de transmitir vuelve a validar con `validar_medicion`, de modo que el transporte nunca recibe muestras inválidas.
+- `device/registro.py` agrega una línea UTC por evento con `fecha`, `intento`, `motivo` y `recuperacion`. Crea la carpeta del archivo, limpia saltos de línea del motivo y no escribe en la salida estándar. La ruta se resuelve con el argumento `ruta`, la variable `LOG_PATH` o `validacion_sensor.log` por defecto.
+- `device/demo_reintentos.py` reproduce sin hardware la secuencia nulo, excepción, humedad fuera de rango, recuperación, omisión y límites válidos. El resumen se imprime una sola vez; el detalle queda en el log.
+- `.gitignore` incluye `*.log` para que la evidencia local no se suba al repositorio.
+
+Secuencia de QA:
+
+```text
+py -m device.demo_reintentos --log qa_validacion_sensor.log --espera 0
+Get-Content qa_validacion_sensor.log
+```
+
+Resultado esperado: 4 muestras intentadas, 3 mediciones válidas transmitidas `(26.5, 65.2)`, `(0.0, 0.0)`, `(50.0, 100.0)`, 1 muestra omitida, 10 lecturas consumidas y 8 líneas de log.
