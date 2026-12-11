@@ -148,6 +148,48 @@ Ejemplo de POST:
 
 El servidor asigna id y recibida_en. Las fechas de filtro representan días en America/Bogota: inicio inclusivo y comienzo del día posterior al final exclusivo, convertidos a UTC. Las solicitudes tienen timeout y no bloquean el hilo de Tkinter.
 
+### POST /mediciones implementado (MDS-19)
+
+`server/app.py` implementa el endpoint sobre `server/database.py`:
+
+- Exige un objeto JSON con `temperatura`, `humedad` y `medida_en`.
+- Rechaza booleanos, textos y números no finitos; humedad fuera de 0–100 y temperatura fuera de 0–50 °C (ficha del Grove Temperature & Humidity Sensor documentado en Confluence; confirmar con el kit si usa otra revisión).
+- Acepta `medida_en` ISO 8601 con zona horaria y la normaliza a UTC con sufijo `Z`.
+- El servidor asigna `id` y `recibida_en`; responde 201 solo después del commit.
+- Entrada inválida: 400 con `{"error": "..."}` y sin insertar filas.
+- Fallo de almacenamiento: 500 controlado con `{"error": "no se pudo guardar la medicion"}`.
+
+Ejemplo verificado para Cristian:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/mediciones \
+  -H 'Content-Type: application/json' \
+  -d '{"temperatura": 26.5, "humedad": 65.2, "medida_en": "2026-11-27T13:00:00-05:00"}'
+```
+
+```http
+HTTP/1.1 201 CREATED
+Content-Type: application/json
+```
+
+```json
+{
+  "id": 1,
+  "temperatura": 26.5,
+  "humedad": 65.2,
+  "medida_en": "2026-11-27T18:00:00Z",
+  "recibida_en": "2026-12-10T23:43:25.123456Z"
+}
+```
+
+Respuesta de entrada inválida:
+
+```json
+{"error": "temperatura debe estar entre 0 y 50 °C"}
+```
+
+Pruebas: `python -m unittest discover -s tests -v` cubre petición válida, JSON malformado, cuerpo no objeto, campos y tipos inválidos, rangos, números no finitos, fecha inválida, fallo de escritura y persistencia tras recrear la app con el mismo archivo temporal.
+
 ## Requisitos
 
 - Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar).
