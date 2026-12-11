@@ -120,6 +120,7 @@ Archivos principales de la rama de integración:
 ```text
 ├── device/
 │   ├── __init__.py
+│   ├── validacion.py         # Validación de lecturas del sensor
 │   └── simulator.py          # Generación de muestras para el ensayo
 ├── server/
 │   ├── app.py                # Rutas HTTP y validación
@@ -194,6 +195,28 @@ La respuesta normaliza esa hora a `2026-11-27T18:00:00Z`. El cliente la conviert
 | `SERVER_URL` | Cliente de escritorio | `http://127.0.0.1:5000` |
 | `TIMEOUT_SEGUNDOS` | Cliente HTTP del escritorio | 5 segundos |
 | `INTERVALO_SEGUNDOS` | Simulador | 10 segundos. La opción `--intervalo` tiene precedencia. |
+
+## Validación de lecturas del sensor
+
+`device/validacion.py` concentra las reglas que debe cumplir una lectura antes de convertirse en una medición. Rechaza booleanos, textos, números no finitos y valores fuera de 0–50 °C o 0–100 %; redondea a dos decimales y normaliza `medida_en` a UTC con sufijo `Z`. El módulo es compatible con Python 3.5, la versión de la Raspberry Pi, y no requiere GrovePi ni hardware.
+
+```python
+from device.validacion import validar_lectura, crear_medicion, validar_medicion
+
+validar_lectura(26.555, 65.234)  # (26.55, 65.23)
+
+medicion = crear_medicion(26.5, 65.2)
+# {"temperatura": 26.5, "humedad": 65.2, "medida_en": "..."}
+
+validar_medicion({
+    "temperatura": 26.5,
+    "humedad": 65.2,
+    "medida_en": "2026-11-27T13:00:00-05:00",
+})
+# medida_en queda como "2026-11-27T18:00:00Z"
+```
+
+La integración con el lector GrovePi de `device/sensor.py` (MDS-6) queda pendiente hasta que esa rama se fusione en `dev`; el módulo no modifica la adquisición ni el envío HTTP. Pruebas: `python -m unittest tests.test_validacion -v`.
 
 ## Pruebas y entrega
 

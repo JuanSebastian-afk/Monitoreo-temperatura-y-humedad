@@ -232,3 +232,16 @@ grafica.actualizar(historial, desde=desde, hasta=hasta)
 ```
 
 Pruebas del componente: `python -m unittest tests.test_grafica_temperatura -v`.
+
+### Validación de lecturas del sensor implementada (MDS-9)
+
+`device/validacion.py` separa la validación de la adquisición para poder probarla sin GrovePi. Es compatible con Python 3.5, la versión instalada en la Raspberry Pi.
+
+- `validar_lectura(temperatura, humedad)` acepta enteros o flotantes y devuelve ambos valores redondeados a dos decimales. Rechaza booleanos, textos, `NaN`, infinitos y valores fuera de 0–50 °C o 0–100 %.
+- `crear_medicion(temperatura, humedad, reloj=None)` valida la lectura y construye el contrato `temperatura`, `humedad` y `medida_en` en UTC. Un `datetime` sin zona se interpreta como UTC; un reloj inyectable mantiene las pruebas deterministas.
+- `validar_medicion(medicion)` valida un objeto completo, normaliza `medida_en` a UTC con sufijo `Z` y conserva campos adicionales como `simulado` o `unidades`. La entrada no se modifica. Rechaza fechas sin zona horaria, formatos inválidos, fechas imposibles y desplazamientos horarios inválidos.
+- `formatear_utc(instante)` produce fechas ISO 8601 con segundos y sufijo `Z`, sin microsegundos.
+
+La integración con el lector GrovePi de `device/sensor.py` (MDS-6) y con el envío HTTP (MDS-27) queda pendiente hasta que esas ramas se fusionen en `dev`; este cambio no modifica la adquisición ni el transporte.
+
+Pruebas: `python -m unittest tests.test_validacion -v`.
