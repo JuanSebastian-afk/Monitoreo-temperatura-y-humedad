@@ -162,6 +162,33 @@ python -m device.simulator
 python -m client.app
 ```
 
+### Aplicación de escritorio
+
+El cliente Tkinter consulta `GET /mediciones/ultima` y muestra temperatura,
+humedad y fecha/hora en hora local. Requiere que el servidor esté disponible
+con el endpoint de la última medición (MDS-33); no necesita dependencias
+adicionales de Python.
+
+Desde la raíz, con el entorno virtual activo:
+
+```bash
+python -m client.app
+```
+
+También se puede indicar otra URL o intervalo:
+
+```bash
+python -m client.app --url http://192.168.1.10:5000/mediciones/ultima --intervalo 7
+```
+
+La URL es configurable con `--url`, `MEDICIONES_URL` (URL completa) o
+`SERVER_URL` (URL base del servidor). El intervalo automático debe estar entre
+5 y 10 segundos (7 por defecto). El botón **Actualizar ahora** y la tecla F5
+solicitan una consulta inmediata sin bloquear la ventana; las consultas se
+ejecutan en hilos en segundo plano y los widgets se actualizan con
+`root.after`. Si aún no hay mediciones o el servidor no responde, la ventana
+muestra un mensaje claro sin cerrarse.
+
 Para probar con hardware, iniciar Flask con `--host 0.0.0.0` en una red local autorizada, sin debug. Configurar la IP LAN del servidor en dispositivo y cliente; permitir el puerto 5000 solo en la red autorizada. No exponer el servidor de desarrollo a internet. Ejecutar `python -m device.sensor` en Raspberry Pi cuando esté implementado.
 
 Configuración prevista: `SERVER_URL` (http://127.0.0.1:5000), `INTERVALO_SEGUNDOS` (10), `DB_PATH` (ruta SQLite).
@@ -169,9 +196,10 @@ Configuración prevista: `SERVER_URL` (http://127.0.0.1:5000), `INTERVALO_SEGUND
 ## Pruebas e integración continua
 
 - Pruebas unitarias de validación y persistencia con SQLite temporal.
+- Pruebas del cliente de escritorio con respuestas HTTP simuladas (200, 404 y error de red), sin levantar el servidor ni abrir una ventana.
 - Caja negra: POST válido/inválido, última lectura, historial vacío, filtros y persistencia tras reinicio.
 - Integración con simulador y hardware real; desconexión, recuperación y actualización de GUI.
-- Comando previsto: `python -m unittest discover -s tests -v`.
+- Comando: `python -m unittest discover -s tests -v`.
 - GitHub Actions previsto para ejecutar pruebas sin hardware en los PR; aún no existe workflow.
 
 ## Gestión del proyecto
