@@ -127,6 +127,20 @@ medicion_id = insertar_medicion(
 - La ruta se toma del argumento `db_path`, de la variable `DB_PATH` o, por defecto, de `server/mediciones.db`.
 - Cada llamada abre y cierra su propia conexión. Solo el proceso servidor debe abrir el archivo.
 
+### Consultas y última medición (MDS-22)
+
+`server/database.py` expone además:
+
+```python
+from server.database import consultar_mediciones, consultar_ultima
+
+historial = consultar_mediciones()             # ordenado por medida_en e id
+recientes = consultar_mediciones(limite=10)    # opcional, entero positivo
+ultima = consultar_ultima()                    # None si no hay registros
+```
+
+El esquema crea `idx_mediciones_fecha` sobre `medida_en`; las consultas de historial y última medición usan ese índice (`USING INDEX`) sin ordenar en una tabla temporal. `consultar_ultima` desempata por `id` mayor cuando dos lecturas comparten `medida_en`.
+
 ## API REST (contrato propuesto)
 
 | Método | Ruta | Respuesta |

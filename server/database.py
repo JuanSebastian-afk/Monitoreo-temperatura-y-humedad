@@ -30,6 +30,12 @@ FROM mediciones
 """
 SQL_ORDEN_HISTORICO = " ORDER BY medida_en, id"
 SQL_HISTORICO = SQL_CAMPOS_HISTORICO + SQL_ORDEN_HISTORICO
+SQL_ULTIMA = """
+SELECT id, temperatura, humedad, medida_en, recibida_en
+FROM mediciones
+ORDER BY medida_en DESC, id DESC
+LIMIT ?
+"""
 
 
 def ruta_db(db_path: str | os.PathLike | None = None) -> Path:
@@ -115,16 +121,22 @@ def consultar_mediciones(
     desde: str | None = None,
     hasta: str | None = None,
     db_path: str | os.PathLike | None = None,
+    *,
+    limite: int | None = None,
 ) -> list[dict[str, object]]:
     """Devuelve el historial filtrado por límites UTC ya normalizados.
 
     ``desde`` es inclusivo y ``hasta`` exclusivo; ``None`` omite el límite.
-    Ordena por ``medida_en`` y desempata por ``id`` ascendente. Una base
-    vacía produce una lista vacía. Todos los valores se enlazan como
-    parámetros.
+    Ordena por ``medida_en`` y desempata por ``id`` ascendente. Si se indica
+    ``limite``, solo devuelve las primeras filas de ese orden. Una base vacía
+    produce una lista vacía. Todos los valores se enlazan como parámetros.
     """
+    if limite is not None:
+        if isinstance(limite, bool) or not isinstance(limite, int) or limite <= 0:
+            raise ValueError("limite debe ser un entero positivo")
+
     condiciones: list[str] = []
-    parametros: list[str] = []
+    parametros: list[object] = []
     if desde is not None:
         condiciones.append("medida_en >= ?")
         parametros.append(desde)
@@ -136,10 +148,25 @@ def consultar_mediciones(
     if condiciones:
         sql += " WHERE " + " AND ".join(condiciones)
     sql += SQL_ORDEN_HISTORICO
+    if limite is not None:
+        sql += " LIMIT ?"
+        parametros.append(limite)
 
     with conexion_db(db_path) as conexion:
         filas = conexion.execute(sql, parametros).fetchall()
     return [dict(fila) for fila in filas]
+
+
+def consultar_ultima(
+    db_path: str | os.PathLike | None = None,
+) -> dict[str, object] | None:
+    """Devuelve la medición más reciente o ``None`` si no hay registros.
+
+    El desempate usa el ``id`` mayor cuando dos filas comparten ``medida_en``.
+    """
+    with conexion_db(db_path) as conexion:
+        fila = conexion.execute(SQL_ULTIMA, (1,)).fetchone()
+    return None if fila is None else dict(fila)
 
 
 def ahora_utc() -> str:
