@@ -530,8 +530,9 @@ Revisión esperada:
 - Vista de historial sin ventana ni servidor real: varias filas, historial vacío y error de conexión.
 - Caja negra: POST válido/inválido, última lectura, historial vacío, filtros y persistencia tras reinicio.
 - Integración con simulador y hardware real; desconexión, recuperación y actualización de GUI.
-- Comando previsto: `python -m unittest discover -s tests -v`.
-- GitHub Actions previsto para ejecutar pruebas sin hardware en los PR; aún no existe workflow.
+- Comando: `python -m unittest discover -s tests -v`.
+- GitHub Actions: `.github/workflows/pruebas.yml` se ejecuta en cada PR hacia `dev`, instala Flask, `tzdata`, Matplotlib y `requests`, usa una SQLite temporal y falla de forma visible si no descubre ninguna prueba. No instala GrovePi ni depende de la Pi.
+- Resultado del workflow: [GitHub Actions — Pruebas](https://github.com/JuanSebastian-afk/Monitoreo-temperatura-y-humedad/actions/workflows/pruebas.yml).
 
 ## Gestión del proyecto
 
