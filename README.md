@@ -106,6 +106,27 @@ ON mediciones (medida_en);
 
 Guardar fechas UTC con formato fijo (ejemplo: `2026-11-27T18:00:00Z`) y mostrar hora local. Validar números finitos y rangos del sensor en Python. Usar SQL parametrizado, transacciones y conexiones por solicitud. Separar bases de pruebas y mediciones reales.
 
+### Implementación
+
+`server/database.py` implementa el acceso previsto. Inicializar al arrancar y usar una conexión por solicitud:
+
+```python
+from server.database import inicializar_db, insertar_medicion
+
+inicializar_db()  # idempotente: crea tabla e índice si faltan
+
+medicion_id = insertar_medicion(
+    temperatura=26.5,
+    humedad=65.2,
+    medida_en="2026-11-27T18:00:00Z",
+)
+```
+
+- `insertar_medicion` valida campos obligatorios, números finitos y humedad entre 0 y 100; usa SQL parametrizado y una transacción.
+- `recibida_en` se genera en UTC si se omite; ambas fechas se normalizan a UTC con sufijo `Z`.
+- La ruta se toma del argumento `db_path`, de la variable `DB_PATH` o, por defecto, de `server/mediciones.db`.
+- Cada llamada abre y cierra su propia conexión. Solo el proceso servidor debe abrir el archivo.
+
 ## API REST (contrato propuesto)
 
 | Método | Ruta | Respuesta |
