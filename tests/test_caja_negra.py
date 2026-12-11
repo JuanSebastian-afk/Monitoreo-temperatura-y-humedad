@@ -1,4 +1,4 @@
-﻿"""Pruebas funcionales de caja negra para MDS-13 (subtarea MDS-38)."""
+"""Pruebas funcionales de caja negra para MDS-13 (subtarea MDS-38)."""
 
 from __future__ import annotations
 

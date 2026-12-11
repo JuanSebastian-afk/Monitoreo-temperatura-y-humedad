@@ -1,4 +1,4 @@
-﻿"""Pruebas de la grafica reutilizable de humedad (MDS-47)."""
+"""Pruebas de la grafica reutilizable de humedad (MDS-47)."""
 
 import unittest
 from datetime import date
