@@ -378,6 +378,27 @@ grafica.actualizar(historial, desde=desde, hasta=hasta)
 
 Pruebas del componente: `python -m unittest tests.test_grafica_temperatura -v`.
 
+### Grafica de humedad implementada (MDS-47)
+
+`client/charts.py` tambien expone `GraficaHumedad` / `renderizar_humedad` / `preparar_datos_humedad`, reutilizando el mismo componente Matplotlib (una sola `Figure`/`Axes` por grafica, sin crear figuras nuevas en cada refresco).
+
+- Usa los registros del historial visible y el filtro (`desde`/`hasta`) con eje X temporal (America/Bogota) y eje Y independiente en `%`.
+- Lista vacia o intervalo sin datos: muestra `No hay datos de humedad para el intervalo seleccionado.` sin romper la ventana.
+- `client/app.py` actualiza temperatura y humedad en cada refresco (Aplicar/Limpiar/Refrescar), reutilizando las mismas instancias.
+
+Juego de lecturas reproducible para revision de MDS-48 (`LECTURAS_MDS48`, incluye limites 0 % y 100 % y una fila invalida que se omite):
+
+```python
+LECTURAS_MDS48 = [
+    {"id": 1, "temperatura": 21.0, "humedad": 0.0,   "medida_en": "2026-11-27T18:00:00Z"},
+    {"id": 2, "temperatura": 22.5, "humedad": 50.0,  "medida_en": "2026-11-27T18:10:00Z"},
+    {"id": 3, "temperatura": 23.0, "humedad": 100.0, "medida_en": "2026-11-27T18:20:00Z"},
+    {"id": 4, "temperatura": 24.0, "humedad": None,  "medida_en": "2026-11-27T18:30:00Z"},
+]
+```
+
+Pruebas del componente/integracion: `python -m unittest tests.test_grafica_humedad tests.test_integracion_graficas_historial -v`.
+
 ## Requisitos
 
 - Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar). El cliente del dispositivo (`device/api_client.py`) debe funcionar además en Python 3.5.3.
