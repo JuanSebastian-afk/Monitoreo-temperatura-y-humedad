@@ -516,9 +516,11 @@ $env:TIMEOUT_SEGUNDOS = "5"
 py -m device.simulator --enviar --semilla 7 --cantidad 3 --intervalo 0
 ```
 
+Si el otro equipo es la Pi del laboratorio con Python 3.5.3, `device/simulator.py` no se puede importar porque usa sintaxis moderna. Usar el emisor compatible `python3 -m device.prueba_red` y seguir la guía reproducible de `docs/mds-32-prueba-red-local.md`; el cliente HTTP es el mismo que usará el lector real.
+
 Revisión esperada:
 
-- el simulador muestra tres líneas `INFO Medicion aceptada ...` y termina con código 0;
+- el simulador muestra tres líneas `INFO Medicion aceptada ...` y termina con código 0, o `device.prueba_red` muestra `ENVIADO` y `RESULTADO aceptada=True codigo_http=201`;
 - `curl.exe http://IP_DEL_SERVIDOR:5000/mediciones/ultima` responde 200 con la última lectura (`medida_en` en UTC);
 - `curl.exe http://IP_DEL_SERVIDOR:5000/mediciones` contiene las tres muestras;
 - con el servidor detenido, el comando no se interrumpe y registra `WARNING No se pudo enviar ...`; al reiniciarlo, un nuevo ciclo vuelve a enviar (recuperación);
