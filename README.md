@@ -305,9 +305,9 @@ Pruebas del componente: `python -m unittest tests.test_grafica_temperatura -v`.
 
 ## Requisitos
 
-- Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar).
+- Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar). El cliente del dispositivo (`device/api_client.py`) debe funcionar además en Python 3.5.3.
 - Tkinter disponible (`python -m tkinter`); en Linux puede requerir instalar Tk con el gestor de paquetes.
-- Matplotlib para el cliente (`client/requirements.txt`); el dispositivo y el servidor no lo necesitan.
+- Matplotlib para el cliente (`client/requirements.txt`); el dispositivo y el servidor no lo necesitan. En la Raspberry Pi, instalar `device/requirements.txt` con el `pip` del sistema.
 - Raspberry Pi con GrovePi y Python compatibles con el sistema del laboratorio. No necesita Flask ni Matplotlib.
 
 ## Instalación y ejecución (previstas)
@@ -367,6 +367,66 @@ Salida de ejemplo (los valores dependen de la semilla y del instante):
 - La generación (`generar_medicion`) y el transporte (`SalidaLocal`) están separados. Antes de MDS-30 basta la salida local; después se podrá inyectar un transporte que use el mismo cliente HTTP del dispositivo sin cambiar la generación.
 - Al integrar las lecturas con el servidor, usar una base de prueba (`DB_PATH` temporal o `db_path`), nunca `server/mediciones.db` durante las pruebas.
 - Pruebas del simulador: `python -m unittest tests.test_simulator -v`.
+
+### Envío de mediciones desde el dispositivo (MDS-27 MDS-30 MDS-31)
+
+`device/api_client.py` implementa el transporte HTTP del dispositivo con `requests`. Se ejecuta en la Raspberry Pi con Python 3.5.3: no usa f-strings, anotaciones de variables, dataclasses ni funciones de 3.6+. `device/requirements.txt` instala una versión de `requests` compatible con esa versión.
+
+- `ClienteHTTP(base_url=None, timeout=None, sesion=None)` lee `SERVER_URL` (por defecto `http://127.0.0.1:5000`) y `TIMEOUT_SEGUNDOS` (5 s).
+- `enviar(medicion)` valida temperatura entre 0 y 50 °C y humedad entre 0 y 100 %, y envía a `POST /mediciones` solo `temperatura`, `humedad` y `medida_en`; descarta `simulado`, `unidades` y cualquier campo extra.
+- HTTP 201: `ResultadoEnvio.aceptada` es `True` y el envío se registra en el log.
+- HTTP 400: se informa el rechazo del servidor y la muestra no se reintenta.
+- Fallo de red o timeout: se registra como advertencia y `enviar` devuelve un resultado no aceptado; el siguiente ciclo continúa.
+- Una muestra inválida no genera solicitud HTTP.
+
+`device/simulator.py --enviar` usa ese mismo cliente. Sin `--enviar` conserva la salida local y no requiere `requests`.
+
+```bash
+# Servidor Flask en otra terminal
+py -m flask --app server.app run --host 127.0.0.1 --port 5000
+
+# Tres muestras simuladas enviadas al servidor
+py -m device.simulator --enviar --semilla 7 --cantidad 3 --intervalo 0
+```
+
+Variables: `SERVER_URL`, `TIMEOUT_SEGUNDOS` (5 s) e `INTERVALO_SEGUNDOS` (10 s por defecto).
+
+Pruebas: `py -m unittest tests.test_api_client_device -v` cubre 201, 400, muestra inválida, timeout, recuperación ciclo a ciclo y un `POST` real contra Flask con una base SQLite temporal (8 pruebas). La integración con el simulador se prueba en `tests/test_simulator.py`.
+
+#### Integración pendiente con el sensor real (MDS-6)
+
+`device/sensor.py` aún no está en `dev`. Cuando llegue, debe:
+
+1. importar `ClienteHTTP` desde `device.api_client`, sin duplicar la lógica HTTP;
+2. convertir cada lectura del GrovePi al diccionario `{"temperatura": ..., "humedad": ..., "medida_en": ...}`;
+3. crear un solo cliente por proceso y llamar `enviar(...)` en el bucle, respetando `INTERVALO_SEGUNDOS` (10 s inicial);
+4. mantenerse compatible con Python 3.5.3 y no enviar muestras inválidas.
+
+El simulador no necesita cambios: la generación y el transporte ya están separados.
+
+#### Prueba en red local (MDS-32, Christopher)
+
+En el equipo servidor, con la IP LAN visible (`ipconfig` o `ip addr`) y el puerto 5000 permitido solo en la red autorizada:
+
+```bash
+py -m flask --app server.app run --host 0.0.0.0 --port 5000
+```
+
+Desde otro equipo de la misma red (Windows PowerShell):
+
+```powershell
+$env:SERVER_URL = "http://IP_DEL_SERVIDOR:5000"
+$env:TIMEOUT_SEGUNDOS = "5"
+py -m device.simulator --enviar --semilla 7 --cantidad 3 --intervalo 0
+```
+
+Revisión esperada:
+
+- el simulador muestra tres líneas `INFO Medicion aceptada ...` y termina con código 0;
+- `curl.exe http://IP_DEL_SERVIDOR:5000/mediciones/ultima` responde 200 con la última lectura (`medida_en` en UTC);
+- `curl.exe http://IP_DEL_SERVIDOR:5000/mediciones` contiene las tres muestras;
+- con el servidor detenido, el comando no se interrumpe y registra `WARNING No se pudo enviar ...`; al reiniciarlo, un nuevo ciclo vuelve a enviar (recuperación);
+- `server/mediciones.db` no se versiona: la prueba de red usa el archivo normal del servidor, mientras las pruebas unitarias usan SQLite temporal.
 
 ## Pruebas e integración continua
 
