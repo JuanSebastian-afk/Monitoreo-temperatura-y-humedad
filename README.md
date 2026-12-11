@@ -208,7 +208,26 @@ curl -s http://127.0.0.1:5000/mediciones
 
 Integración con el cliente (MDS-24, Oscar): consumir con timeout, mostrar `medida_en` en hora local y las columnas temperatura (°C) y humedad (%), y distinguir `[]` (historial vacío) de un error HTTP o de conexión. La verificación desde un cliente HTTP externo (urllib) está en `tests/test_historial_http.py`; comprueba orden, desempate por id, unidades y normalización a UTC.
 
-Este PR (`feature/MDS-12-historial`) debe incluir también MDS-24 (tabla Tkinter, Oscar) y MDS-25 (verificación/limpieza, Samuel). Esas ramas aún no están publicadas; al integrarlas, no crear ramas nuevas para la misma HU.
+### Historial en Tkinter implementado (MDS-24)
+
+`client/api_client.py` consulta `GET /mediciones` con la biblioteca estándar (`urllib`) y timeout configurable. La URL y el timeout se toman de los argumentos o de las variables de entorno `SERVER_URL` (por defecto `http://127.0.0.1:5000`) y `TIMEOUT_SEGUNDOS` (por defecto 5 s). Convierte `medida_en` de UTC a la hora local, valida los campos y ordena cronológicamente por fecha, con `id` como desempate.
+
+`client/app.py` expone `HistorialFrame`, una vista Tkinter/ttk con `ttk.Treeview` y tres columnas: fecha y hora local, temperatura (°C) y humedad (%). El botón **Refrescar** lanza la consulta en un hilo `daemon`; el resultado se publica en una cola y la tabla se actualiza desde `root.after`, sin bloquear el hilo de la interfaz. Los estados se distinguen de forma explícita:
+
+- historial vacío: `Historial vacío: todavía no hay mediciones registradas.` y 0 filas;
+- error de conexión o servidor detenido: `Error de conexión: no se pudo cargar el historial. ...` y 0 filas.
+
+```bash
+python -m client.app
+```
+
+`client/historial.py` contiene el `ModeloHistorial`, independiente de Tkinter, que llena cualquier objeto compatible con `ttk.Treeview` y notifica el estado. Las pruebas `tests/test_historial_tkinter.py` cubren varias filas con hora local, historial vacío, error de conexión, timeout configurable y una respuesta `[]`; no abren ventanas ni levantan un servidor real:
+
+```bash
+python -m unittest discover -s tests -p "test_historial_tkinter.py" -v
+```
+
+Este PR (`feature/MDS-12-historial`) incluye MDS-24 (tabla Tkinter, Oscar) y debe incluir MDS-25 (verificación/limpieza, Samuel). No crear ramas nuevas para la misma HU.
 
 ## Requisitos
 
@@ -247,11 +266,12 @@ python -m client.app
 
 Para probar con hardware, iniciar Flask con `--host 0.0.0.0` en una red local autorizada, sin debug. Configurar la IP LAN del servidor en dispositivo y cliente; permitir el puerto 5000 solo en la red autorizada. No exponer el servidor de desarrollo a internet. Ejecutar `python -m device.sensor` en Raspberry Pi cuando esté implementado.
 
-Configuración prevista: `SERVER_URL` (http://127.0.0.1:5000), `INTERVALO_SEGUNDOS` (10), `DB_PATH` (ruta SQLite).
+Configuración: `SERVER_URL` (http://127.0.0.1:5000), `TIMEOUT_SEGUNDOS` (5), `INTERVALO_SEGUNDOS` (10), `DB_PATH` (ruta SQLite).
 
 ## Pruebas e integración continua
 
 - Pruebas unitarias de validación y persistencia con SQLite temporal.
+- Vista de historial sin ventana ni servidor real: varias filas, historial vacío y error de conexión.
 - Caja negra: POST válido/inválido, última lectura, historial vacío, filtros y persistencia tras reinicio.
 - Integración con simulador y hardware real; desconexión, recuperación y actualización de GUI.
 - Comando previsto: `python -m unittest discover -s tests -v`.
