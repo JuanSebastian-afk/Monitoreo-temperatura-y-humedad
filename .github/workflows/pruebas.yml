@@ -18,8 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      DB_PATH: ${{ runner.temp }}/mediciones-ci.db
-      LOG_PATH: ${{ runner.temp }}/validacion-ci.log
       MPLBACKEND: Agg
       PYTHONDONTWRITEBYTECODE: "1"
 
@@ -55,6 +53,9 @@ jobs:
 
       - name: Ejecutar pruebas
         shell: bash
+        env:
+          DB_PATH: ${{ runner.temp }}/mediciones-ci.db
+          LOG_PATH: ${{ runner.temp }}/validacion-ci.log
         run: |
           set -o pipefail
           python -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
@@ -72,6 +73,8 @@ jobs:
       - name: Verificar que no se uso la base del repositorio
         if: always()
         shell: bash
+        env:
+          DB_PATH: ${{ runner.temp }}/mediciones-ci.db
         run: |
           if [ -e server/mediciones.db ]; then
             echo "::error::Se creó server/mediciones.db; las pruebas deben usar una base temporal"
