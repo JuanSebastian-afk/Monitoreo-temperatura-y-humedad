@@ -190,6 +190,26 @@ Respuesta de entrada inválida:
 
 Pruebas: `python -m unittest discover -s tests -v` cubre petición válida, JSON malformado, cuerpo no objeto, campos y tipos inválidos, rangos, números no finitos, fecha inválida, fallo de escritura y persistencia tras recrear la app con el mismo archivo temporal.
 
+### GET /mediciones implementado (MDS-23)
+
+`GET /mediciones` devuelve 200 con una lista JSON de todas las lecturas, de la más antigua a la más reciente por `medida_en` y, en empate, por `id` ascendente. Una base vacía devuelve `[]`. Cada elemento conserva las unidades del contrato: `temperatura` en °C, `humedad` en % y fechas UTC con sufijo `Z`.
+
+```bash
+curl -s http://127.0.0.1:5000/mediciones
+```
+
+```json
+[
+  {"id": 2, "temperatura": 25.0, "humedad": 60.0, "medida_en": "2026-11-27T18:00:00Z", "recibida_en": "2026-11-27T18:00:01.000000Z"},
+  {"id": 1, "temperatura": 26.5, "humedad": 65.2, "medida_en": "2026-11-27T18:00:10Z", "recibida_en": "2026-11-27T18:00:11.000000Z"},
+  {"id": 3, "temperatura": 27.0, "humedad": 70.0, "medida_en": "2026-11-27T18:00:10Z", "recibida_en": "2026-11-27T18:00:12.000000Z"}
+]
+```
+
+Integración con el cliente (MDS-24, Oscar): consumir con timeout, mostrar `medida_en` en hora local y las columnas temperatura (°C) y humedad (%), y distinguir `[]` (historial vacío) de un error HTTP o de conexión. La verificación desde un cliente HTTP externo (urllib) está en `tests/test_historial_http.py`; comprueba orden, desempate por id, unidades y normalización a UTC.
+
+Este PR (`feature/MDS-12-historial`) debe incluir también MDS-24 (tabla Tkinter, Oscar) y MDS-25 (verificación/limpieza, Samuel). Esas ramas aún no están publicadas; al integrarlas, no crear ramas nuevas para la misma HU.
+
 ## Requisitos
 
 - Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar).

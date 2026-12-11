@@ -58,6 +58,18 @@ def crear_app(db_path: str | Path | None = None) -> Flask:
             201,
         )
 
+    @app.get("/mediciones")
+    def listar_mediciones():
+        try:
+            mediciones = database.consultar_mediciones(
+                db_path=app.config["DB_PATH"]
+            )
+        except (sqlite3.Error, OSError):
+            app.logger.exception("No se pudo consultar el historial")
+            return jsonify({"error": "no se pudo consultar el historial"}), 500
+
+        return jsonify(mediciones), 200
+
     return app
 
 
