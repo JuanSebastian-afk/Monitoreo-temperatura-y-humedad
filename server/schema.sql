@@ -1,6 +1,5 @@
--- Esquema de la base de datos de mediciones para un unico sensor.
--- Es idempotente: se puede ejecutar en cada arranque sin borrar filas
--- ni duplicar la tabla o el indice temporal.
+-- Esquema inicial de la base de datos de mediciones.
+-- Es idempotente: se puede ejecutar en cada arranque del servidor.
 
 CREATE TABLE IF NOT EXISTS mediciones (
     id INTEGER PRIMARY KEY,

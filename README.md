@@ -106,19 +106,40 @@ ON mediciones (medida_en);
 
 Guardar fechas UTC con formato fijo (ejemplo: `2026-11-27T18:00:00Z`) y mostrar hora local. Validar números finitos y rangos del sensor en Python. Usar SQL parametrizado, transacciones y conexiones por solicitud. Separar bases de pruebas y mediciones reales.
 
-### Consultas
+### Implementación
 
-`server/database.py` implementa el acceso a `mediciones` para un único sensor. `inicializar_db()` ejecuta `server/schema.sql` y se puede repetir sin borrar filas ni duplicar `idx_mediciones_fecha`:
+`server/database.py` implementa el acceso previsto. Inicializar al arrancar y usar una conexión por solicitud:
 
 ```python
-from server.database import consultar_mediciones, consultar_ultima, inicializar_db
+from server.database import inicializar_db, insertar_medicion
 
-inicializar_db()
-historial = consultar_mediciones()   # ordenado por medida_en e id
-ultima = consultar_ultima()          # None si no hay registros
+inicializar_db()  # idempotente: crea tabla e índice si faltan
+
+medicion_id = insertar_medicion(
+    temperatura=26.5,
+    humedad=65.2,
+    medida_en="2026-11-27T18:00:00Z",
+)
 ```
 
-Las consultas usan SQL parametrizado y el plan de ejecución recorre `idx_mediciones_fecha` (`USING INDEX`) para `ORDER BY medida_en`, sin ordenar en una tabla temporal.
+- `insertar_medicion` valida campos obligatorios, números finitos y humedad entre 0 y 100; usa SQL parametrizado y una transacción.
+- `recibida_en` se genera en UTC si se omite; ambas fechas se normalizan a UTC con sufijo `Z`.
+- La ruta se toma del argumento `db_path`, de la variable `DB_PATH` o, por defecto, de `server/mediciones.db`.
+- Cada llamada abre y cierra su propia conexión. Solo el proceso servidor debe abrir el archivo.
+
+### Consultas y última medición (MDS-22)
+
+`server/database.py` expone además:
+
+```python
+from server.database import consultar_mediciones, consultar_ultima
+
+historial = consultar_mediciones()             # ordenado por medida_en e id
+recientes = consultar_mediciones(limite=10)    # opcional, entero positivo
+ultima = consultar_ultima()                    # None si no hay registros
+```
+
+El esquema crea `idx_mediciones_fecha` sobre `medida_en`; las consultas de historial y última medición usan ese índice (`USING INDEX`) sin ordenar en una tabla temporal. `consultar_ultima` desempata por `id` mayor cuando dos lecturas comparten `medida_en`.
 
 ## API REST (contrato propuesto)
 
@@ -140,6 +161,84 @@ Ejemplo de POST:
 ```
 
 El servidor asigna id y recibida_en. Las fechas de filtro representan días en America/Bogota: inicio inclusivo y comienzo del día posterior al final exclusivo, convertidos a UTC. Las solicitudes tienen timeout y no bloquean el hilo de Tkinter.
+
+### POST /mediciones implementado (MDS-19)
+
+`server/app.py` implementa el endpoint sobre `server/database.py`:
+
+- Exige un objeto JSON con `temperatura`, `humedad` y `medida_en`.
+- Rechaza booleanos, textos y números no finitos; humedad fuera de 0–100 y temperatura fuera de 0–50 °C (ficha del Grove Temperature & Humidity Sensor documentado en Confluence; confirmar con el kit si usa otra revisión).
+- Acepta `medida_en` ISO 8601 con zona horaria y la normaliza a UTC con sufijo `Z`.
+- El servidor asigna `id` y `recibida_en`; responde 201 solo después del commit.
+- Entrada inválida: 400 con `{"error": "..."}` y sin insertar filas.
+- Fallo de almacenamiento: 500 controlado con `{"error": "no se pudo guardar la medicion"}`.
+
+Ejemplo verificado para Cristian:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/mediciones \
+  -H 'Content-Type: application/json' \
+  -d '{"temperatura": 26.5, "humedad": 65.2, "medida_en": "2026-11-27T13:00:00-05:00"}'
+```
+
+```http
+HTTP/1.1 201 CREATED
+Content-Type: application/json
+```
+
+```json
+{
+  "id": 1,
+  "temperatura": 26.5,
+  "humedad": 65.2,
+  "medida_en": "2026-11-27T18:00:00Z",
+  "recibida_en": "2026-12-10T23:43:25.123456Z"
+}
+```
+
+Respuesta de entrada inválida:
+
+```json
+{"error": "temperatura debe estar entre 0 y 50 °C"}
+```
+
+Pruebas: `python -m unittest discover -s tests -v` cubre petición válida, JSON malformado, cuerpo no objeto, campos y tipos inválidos, rangos, números no finitos, fecha inválida, fallo de escritura y persistencia tras recrear la app con el mismo archivo temporal.
+
+### GET /mediciones implementado (MDS-23)
+
+`GET /mediciones` devuelve 200 con una lista JSON de todas las lecturas, de la más antigua a la más reciente por `medida_en` y, en empate, por `id` ascendente. Una base vacía devuelve `[]`. Cada elemento conserva las unidades del contrato: `temperatura` en °C, `humedad` en % y fechas UTC con sufijo `Z`.
+
+```bash
+curl -s http://127.0.0.1:5000/mediciones
+```
+
+```json
+[
+  {"id": 2, "temperatura": 25.0, "humedad": 60.0, "medida_en": "2026-11-27T18:00:00Z", "recibida_en": "2026-11-27T18:00:01.000000Z"},
+  {"id": 1, "temperatura": 26.5, "humedad": 65.2, "medida_en": "2026-11-27T18:00:10Z", "recibida_en": "2026-11-27T18:00:11.000000Z"},
+  {"id": 3, "temperatura": 27.0, "humedad": 70.0, "medida_en": "2026-11-27T18:00:10Z", "recibida_en": "2026-11-27T18:00:12.000000Z"}
+]
+```
+
+Integración con el cliente (MDS-24, Oscar): consumir con timeout, mostrar `medida_en` en hora local y las columnas temperatura (°C) y humedad (%), y distinguir `[]` (historial vacío) de un error HTTP o de conexión. La verificación desde un cliente HTTP externo (urllib) está en `tests/test_historial_http.py`; comprueba orden, desempate por id, unidades y normalización a UTC.
+
+Este PR (`feature/MDS-12-historial`) debe incluir también MDS-24 (tabla Tkinter, Oscar) y MDS-25 (verificación/limpieza, Samuel). Esas ramas aún no están publicadas; al integrarlas, no crear ramas nuevas para la misma HU.
+
+### Filtro por fechas implementado (MDS-43)
+
+`GET /mediciones?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` filtra por días de `America/Bogota`:
+
+- `desde` es inclusivo desde las 00:00 de ese día; `hasta` incluye todo el día final (límite exclusivo en la medianoche del día siguiente).
+- Los límites se convierten a UTC antes de consultar SQLite, con SQL parametrizado y orden estable por `medida_en` e `id`.
+- `desde` y `hasta` son independientes: si falta uno, ese extremo queda abierto. Un parámetro vacío o con solo espacios equivale a ausente, de modo que "Limpiar" en Tkinter no envía filtro.
+- Formato estricto `AAAA-MM-DD`; fechas imposibles, formatos inválidos o `desde > hasta` responden 400 con `{"error": "..."}`.
+- Un rango válido sin filas responde 200 con `[]`; sin filtros responde 200 con todo el historial.
+
+```bash
+curl -s 'http://127.0.0.1:5000/mediciones?desde=2026-11-27&hasta=2026-11-28'
+```
+
+Contrato acordado con Oscar (MDS-44): los controles Tkinter deben omitir el parámetro al limpiar, enviar solo los extremos diligenciados, mostrar el error 400 y distinguir `[]` de un fallo de conexión. La rama de MDS-44 aún no está publicada; su integración y la verificación visual de Aplicar/Limpiar quedan pendientes en este PR.
 
 ## Requisitos
 
