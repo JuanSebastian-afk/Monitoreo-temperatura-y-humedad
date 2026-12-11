@@ -245,6 +245,28 @@ Pasos que faltaban para cerrar una entrega:
    ```
 5. Verificar el tag y el estado de `main` con `git log --oneline --decorate -5` y dejar la evidencia en Jira.
 
+## GitHub for Atlassian: verificación
+
+Requiere tu cuenta y permisos de administración del repositorio; no se puede verificar solo con Git local.
+
+1. Autorizar la app en el repositorio correcto: GitHub → Settings → Applications → GitHub for Atlassian → Configure → seleccionar `JuanSebastian-afk/Monitoreo-temperatura-y-humedad` (no otra organización ni repositorio).
+2. En Jira, abrir MDS-7 → panel **Desarrollo** y comprobar que aparecen la rama `chore/MDS-7-integracion-github`, el commit y el PR con la clave.
+3. Evidencia real: captura del panel mostrando rama, commit y PR enlazados, más el check de CI del PR. Un enlace escrito en el README, sin el panel, no confirma la integración.
+
+Comandos para contrastar la evidencia local antes de revisar el panel:
+
+```bash
+git log --oneline --decorate -5
+git rev-parse HEAD
+git ls-remote origin 'refs/heads/chore/MDS-7-integracion-github'
+```
+
+### Vincular una clave vs. Smart Commits
+
+- **Vincular una clave**: incluir `MDS-7` (o la subtarea, p. ej. `MDS-49`) en el nombre de la rama, el mensaje de commit o el título/cuerpo del PR crea el enlace de trazabilidad en el panel de Desarrollo. No ejecuta transiciones ni registra tiempo.
+- **Smart Commits**: directivas como `#comment`, `#time 1h` o `#close` dentro del mensaje de commit ejecutan acciones en Jira (comentario, trabajo, transición) cuando la integración y la cuenta están autorizadas. Requieren que el flujo permita la transición; no se activan solo por escribir la clave.
+- Verificar ambos casos en el panel de MDS-7 con la rama, el commit y el PR reales; no asumir que la clave en el mensaje ya movió la incidencia.
+
 ## Después de git pull
 
 | Si cambió... | Acción |
