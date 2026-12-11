@@ -1,8 +1,15 @@
+<<<<<<< HEAD
 ﻿"""Cliente HTTP del historial de mediciones.
 
 La URL y el timeout se pueden pasar como argumento o configurar con las
 variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``. La vista Tkinter
 reutiliza exactamente esta configuracion.
+=======
+"""Clientes HTTP para consultar mediciones al servidor Flask.
+
+La URL y el timeout se pueden pasar como argumento o configurar con las
+variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``.
+>>>>>>> 38b15e0c22c9bb5853106fb13a521d81122840ed
 """
 
 from __future__ import annotations
@@ -22,11 +29,20 @@ VARIABLE_TIMEOUT = "TIMEOUT_SEGUNDOS"
 SERVER_URL_PREDETERMINADA = "http://127.0.0.1:5000"
 TIMEOUT_PREDETERMINADO = 5.0
 RUTA_HISTORIAL = "/mediciones"
+RUTA_ULTIMA = "/mediciones/ultima"
 FORMATO_FECHA_LOCAL = "%Y-%m-%d %H:%M:%S"
 
 
 class ErrorHistorial(Exception):
     """Falla al consultar o interpretar el historial remoto."""
+
+
+class ErrorConexionServidor(ErrorHistorial):
+    """No fue posible conectarse al servidor o interpretar su respuesta."""
+
+
+class SinMediciones(ErrorHistorial):
+    """El servidor respondió 404: no hay mediciones registradas."""
 
 
 def url_servidor(base_url: str | None = None) -> str:
@@ -94,6 +110,49 @@ def obtener_historial(
     if not isinstance(cuerpo, list):
         raise ErrorHistorial(
             "la respuesta del servidor no es una lista de mediciones"
+        )
+    return cuerpo
+
+
+def obtener_ultima(
+    base_url: str | None = None,
+    timeout: float | str | None = None,
+) -> dict[str, Any]:
+    """Consulta ``GET /mediciones/ultima`` y devuelve el objeto JSON.
+
+    Lanza :class:`SinMediciones` ante 404, o :class:`ErrorConexionServidor`
+    ante desconexión/timeout/respuesta inválida.
+    """
+    url = url_servidor(base_url) + RUTA_ULTIMA
+    tiempo = timeout_segundos(timeout)
+
+    try:
+        with urllib.request.urlopen(url, timeout=tiempo) as respuesta:
+            estado = getattr(respuesta, "status", 200)
+            if estado != 200:
+                raise ErrorConexionServidor(f"el servidor respondió HTTP {estado}")
+            cuerpo = json.loads(respuesta.read().decode("utf-8"))
+    except (SinMediciones, ErrorConexionServidor, ErrorHistorial):
+        raise
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise SinMediciones("no hay mediciones registradas") from error
+        raise ErrorConexionServidor(
+            f"el servidor respondió HTTP {error.code}"
+        ) from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        motivo = getattr(error, "reason", error)
+        raise ErrorConexionServidor(
+            f"no se pudo conectar con {url} ({motivo})"
+        ) from error
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        raise ErrorConexionServidor(
+            f"respuesta inválida del servidor: {error}"
+        ) from error
+
+    if not isinstance(cuerpo, dict):
+        raise ErrorConexionServidor(
+            "la respuesta del servidor no es un objeto de medición"
         )
     return cuerpo
 
