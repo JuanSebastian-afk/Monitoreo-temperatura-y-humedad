@@ -204,6 +204,26 @@ Respuesta de entrada inválida:
 
 Pruebas: `python -m unittest discover -s tests -v` cubre petición válida, JSON malformado, cuerpo no objeto, campos y tipos inválidos, rangos, números no finitos, fecha inválida, fallo de escritura y persistencia tras recrear la app con el mismo archivo temporal.
 
+### GET /mediciones/ultima implementado (MDS-33)
+
+`GET /mediciones/ultima` devuelve 200 con la lectura más reciente: mayor `medida_en` y, en empate, `id` mayor. Si la base está vacía responde 404 con `{"error": "no hay mediciones registradas"}`. Un fallo de SQLite/OSError responde 500 controlado.
+
+```bash
+curl -i http://127.0.0.1:5000/mediciones/ultima
+```
+
+```json
+{
+  "id": 3,
+  "temperatura": 27.0,
+  "humedad": 70.0,
+  "medida_en": "2026-11-27T18:00:10Z",
+  "recibida_en": "2026-11-27T18:00:12.000000Z"
+}
+```
+
+El cliente de escritorio (MDS-28) usa `temperatura`, `humedad` y `medida_en`; interpreta 404 como "sin mediciones" y muestra un error de conexión para otros fallos. Pruebas: `tests/test_ultima.py`.
+
 ### GET /mediciones implementado (MDS-23)
 
 `GET /mediciones` devuelve 200 con una lista JSON de todas las lecturas, de la más antigua a la más reciente por `medida_en` y, en empate, por `id` ascendente. Una base vacía devuelve `[]`. Cada elemento conserva las unidades del contrato: `temperatura` en °C, `humedad` en % y fechas UTC con sufijo `Z`.
