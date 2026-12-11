@@ -1,7 +1,15 @@
+<<<<<<< HEAD
+﻿"""Cliente HTTP del historial de mediciones.
+
+La URL y el timeout se pueden pasar como argumento o configurar con las
+variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``. La vista Tkinter
+reutiliza exactamente esta configuracion.
+=======
 """Clientes HTTP para consultar mediciones al servidor Flask.
 
 La URL y el timeout se pueden pasar como argumento o configurar con las
 variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``.
+>>>>>>> 38b15e0c22c9bb5853106fb13a521d81122840ed
 """
 
 from __future__ import annotations
@@ -10,6 +18,7 @@ import json
 import math
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone, tzinfo
@@ -53,41 +62,50 @@ def timeout_segundos(timeout: float | str | None = None) -> float:
     try:
         valor = float(timeout)
     except (TypeError, ValueError) as error:
-        raise ErrorHistorial("TIMEOUT_SEGUNDOS debe ser un número") from error
+        raise ErrorHistorial("TIMEOUT_SEGUNDOS debe ser un numero") from error
     if not math.isfinite(valor) or valor <= 0:
-        raise ErrorHistorial("el timeout debe ser un número mayor que cero")
+        raise ErrorHistorial("el timeout debe ser un numero mayor que cero")
     return valor
 
 
 def obtener_historial(
     base_url: str | None = None,
     timeout: float | str | None = None,
+    desde: str | None = None,
+    hasta: str | None = None,
 ) -> list[dict[str, Any]]:
     """Consulta ``GET /mediciones`` y devuelve la lista JSON del servidor.
 
-    Lanza :class:`ErrorHistorial` si el servidor no responde, responde un
-    estado distinto de 200 o envía un cuerpo que no sea una lista JSON.
+    ``desde`` y ``hasta`` son opcionales (AAAA-MM-DD). Si vienen vacios o con
+    solo espacios, se omiten para no enviar un filtro invalido.
     """
     url = url_servidor(base_url) + RUTA_HISTORIAL
+    parametros = {}
+    if desde is not None and str(desde).strip():
+        parametros["desde"] = str(desde).strip()
+    if hasta is not None and str(hasta).strip():
+        parametros["hasta"] = str(hasta).strip()
+    if parametros:
+        url = url + "?" + urllib.parse.urlencode(parametros)
     tiempo = timeout_segundos(timeout)
 
     try:
         with urllib.request.urlopen(url, timeout=tiempo) as respuesta:
             estado = getattr(respuesta, "status", 200)
             if estado != 200:
-                raise ErrorHistorial(f"el servidor respondió HTTP {estado}")
+                raise ErrorHistorial(f"el servidor respondio HTTP {estado}")
             cuerpo = json.loads(respuesta.read().decode("utf-8"))
     except ErrorHistorial:
         raise
     except urllib.error.HTTPError as error:
-        raise ErrorHistorial(f"el servidor respondió HTTP {error.code}") from error
+        raise ErrorHistorial(f"el servidor respondio HTTP {error.code}") from error
     except (urllib.error.URLError, TimeoutError) as error:
         motivo = getattr(error, "reason", error)
         raise ErrorHistorial(
             f"no se pudo conectar con {url} ({motivo})"
         ) from error
     except (OSError, UnicodeDecodeError, ValueError) as error:
-        raise ErrorHistorial(f"respuesta inválida del servidor: {error}") from error
+        raise ErrorHistorial(f"respuesta invalida del servidor: {error}") from error
 
     if not isinstance(cuerpo, list):
         raise ErrorHistorial(
@@ -145,21 +163,21 @@ def preparar_filas(
 ) -> list[dict[str, Any]]:
     """Convierte la respuesta del servidor en filas para la tabla.
 
-    Ordena cronológicamente por ``medida_en`` y desempata por ``id``. Las
+    Ordena cronologicamente por ``medida_en`` y desempata por ``id``. Las
     fechas se presentan en la zona horaria local, salvo que se indique otra
-    zona (útil para pruebas deterministas).
+    zona (util para pruebas deterministas).
     """
     filas: list[dict[str, Any]] = []
     for medicion in mediciones:
         if not isinstance(medicion, Mapping):
-            raise ErrorHistorial("una medición de la respuesta no es un objeto")
+            raise ErrorHistorial("una medicion de la respuesta no es un objeto")
         try:
             instante = _fecha_utc(medicion["medida_en"])
             temperatura = _numero(medicion["temperatura"], "temperatura")
             humedad = _numero(medicion["humedad"], "humedad")
         except (KeyError, ValueError) as error:
             raise ErrorHistorial(
-                "una medición de la respuesta tiene formato inválido"
+                "una medicion de la respuesta tiene formato invalido"
             ) from error
 
         filas.append(
@@ -202,10 +220,10 @@ def _fecha_utc(valor: object) -> datetime:
 
 def _numero(valor: object, campo: str) -> float:
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
-        raise ValueError(f"{campo} debe ser numérico")
+        raise ValueError(f"{campo} debe ser numerico")
     numero = float(valor)
     if not math.isfinite(numero):
-        raise ValueError(f"{campo} debe ser un número finito")
+        raise ValueError(f"{campo} debe ser un numero finito")
     return numero
 
 

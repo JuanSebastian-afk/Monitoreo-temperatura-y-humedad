@@ -1,4 +1,4 @@
-"""Grafica de lineas de temperatura reutilizable para la interfaz Tkinter.
+﻿"""Graficas de lineas reutilizables para la interfaz Tkinter.
 
 El componente mantiene una unica ``Figure`` y un unico ``Axes`` durante toda la
 vida de la ventana. Cada actualizacion limpia esos mismos objetos y vuelve a
@@ -20,10 +20,24 @@ try:  # Permite importar la logica de datos en entornos sin Tk (por ejemplo, CI)
 except ImportError:  # pragma: no cover - depende de la instalacion de Tk.
     FigureCanvasTkAgg = None
 
-TITULO = "Evolucion de temperatura"
+TITULO_TEMPERATURA = "Evolucion de temperatura"
 ETIQUETA_X = "Fecha y hora (America/Bogota)"
-ETIQUETA_Y = "Temperatura (C)"
-MENSAJE_SIN_DATOS = "No hay datos de temperatura para el intervalo seleccionado."
+ETIQUETA_Y_TEMPERATURA = "Temperatura (C)"
+MENSAJE_SIN_DATOS_TEMPERATURA = (
+    "No hay datos de temperatura para el intervalo seleccionado."
+)
+
+TITULO_HUMEDAD = "Evolucion de humedad"
+ETIQUETA_Y_HUMEDAD = "Humedad (%)"
+MENSAJE_SIN_DATOS_HUMEDAD = (
+    "No hay datos de humedad para el intervalo seleccionado."
+)
+
+# Alias conservados por compatibilidad con MDS-45.
+TITULO = TITULO_TEMPERATURA
+ETIQUETA_Y = ETIQUETA_Y_TEMPERATURA
+MENSAJE_SIN_DATOS = MENSAJE_SIN_DATOS_TEMPERATURA
+
 PATRON_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # America/Bogota no aplica horario de verano; el desplazamiento fijo evita
@@ -81,13 +95,21 @@ def _limite_superior(valor: datetime | date | str | None) -> datetime | None:
     return _normalizar_fecha(valor)
 
 
-def _leer_temperatura(valor: object) -> float:
+def _leer_numero(valor: object, campo: str) -> float:
     if isinstance(valor, bool) or not isinstance(valor, (int, float)):
-        raise ValueError("temperatura invalida")
+        raise ValueError(f"{campo} invalida")
     numero = float(valor)
     if not math.isfinite(numero):
-        raise ValueError("temperatura no finita")
+        raise ValueError(f"{campo} no finita")
     return numero
+
+
+def _leer_temperatura(valor: object) -> float:
+    return _leer_numero(valor, "temperatura")
+
+
+def _leer_humedad(valor: object) -> float:
+    return _leer_numero(valor, "humedad")
 
 
 def _leer_id(medicion: Mapping[str, object], indice: int) -> tuple[int, int]:
@@ -97,6 +119,40 @@ def _leer_id(medicion: Mapping[str, object], indice: int) -> tuple[int, int]:
     if isinstance(identificador, str) and identificador.strip().isdigit():
         return int(identificador), indice
     return 0, indice
+
+
+def _preparar_datos(
+    mediciones: Iterable[Mapping[str, object]],
+    campo: str,
+    leer_valor,
+    desde: datetime | date | str | None = None,
+    hasta: datetime | date | str | None = None,
+) -> list[tuple[datetime, float]]:
+    limite_inferior = _limite_inferior(desde)
+    limite_superior = _limite_superior(hasta)
+    if (
+        limite_inferior is not None
+        and limite_superior is not None
+        and limite_inferior > limite_superior
+    ):
+        return []
+
+    preparados: list[tuple[datetime, float, int, int]] = []
+    for indice, medicion in enumerate(mediciones):
+        try:
+            fecha = _normalizar_fecha(medicion["medida_en"])
+            valor = leer_valor(medicion[campo])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if limite_inferior is not None and fecha < limite_inferior:
+            continue
+        if limite_superior is not None and fecha > limite_superior:
+            continue
+        identificador, orden_original = _leer_id(medicion, indice)
+        preparados.append((fecha, valor, identificador, orden_original))
+
+    preparados.sort(key=lambda fila: (fila[0], fila[2], fila[3]))
+    return [(fecha, valor) for fecha, valor, _, _ in preparados]
 
 
 def preparar_datos_temperatura(
@@ -111,38 +167,30 @@ def preparar_datos_temperatura(
     igual que el historial del servidor. ``desde`` es inclusivo y ``hasta``
     incluye todo el dia cuando se recibe como fecha sin hora.
     """
-    limite_inferior = _limite_inferior(desde)
-    limite_superior = _limite_superior(hasta)
-    if (
-        limite_inferior is not None
-        and limite_superior is not None
-        and limite_inferior > limite_superior
-    ):
-        return []
-
-    preparados: list[tuple[datetime, float, int, int]] = []
-    for indice, medicion in enumerate(mediciones):
-        try:
-            fecha = _normalizar_fecha(medicion["medida_en"])
-            temperatura = _leer_temperatura(medicion["temperatura"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if limite_inferior is not None and fecha < limite_inferior:
-            continue
-        if limite_superior is not None and fecha > limite_superior:
-            continue
-        identificador, orden_original = _leer_id(medicion, indice)
-        preparados.append((fecha, temperatura, identificador, orden_original))
-
-    preparados.sort(key=lambda fila: (fila[0], fila[2], fila[3]))
-    return [(fecha, temperatura) for fecha, temperatura, _, _ in preparados]
+    return _preparar_datos(
+        mediciones, "temperatura", _leer_temperatura, desde, hasta
+    )
 
 
-def _dibujar_sin_datos(axes, mensaje: str) -> None:
+def preparar_datos_humedad(
+    mediciones: Iterable[Mapping[str, object]],
+    desde: datetime | date | str | None = None,
+    hasta: datetime | date | str | None = None,
+) -> list[tuple[datetime, float]]:
+    """Filtra, ordena y normaliza la humedad para la grafica.
+
+    Aplica las mismas reglas que la serie de temperatura: omite filas
+    incompletas/invalidas, respeta el intervalo y ordena por ``medida_en`` e
+    ``id``.
+    """
+    return _preparar_datos(mediciones, "humedad", _leer_humedad, desde, hasta)
+
+
+def _dibujar_sin_datos(axes, titulo: str, etiqueta_y: str, mensaje: str) -> None:
     axes.clear()
-    axes.set_title(TITULO)
+    axes.set_title(titulo)
     axes.set_xlabel(ETIQUETA_X)
-    axes.set_ylabel(ETIQUETA_Y)
+    axes.set_ylabel(etiqueta_y)
     axes.set_xticks([])
     axes.set_yticks([])
     axes.set_xlim(0, 1)
@@ -159,6 +207,47 @@ def _dibujar_sin_datos(axes, mensaje: str) -> None:
     )
 
 
+def _renderizar_serie(
+    figura: Figure,
+    axes,
+    datos: list[tuple[datetime, float]],
+    *,
+    titulo: str,
+    etiqueta_y: str,
+    mensaje_vacio: str,
+    color: str,
+) -> int:
+    if not datos:
+        _dibujar_sin_datos(axes, titulo, etiqueta_y, mensaje_vacio)
+        return 0
+
+    fechas = [fecha for fecha, _ in datos]
+    valores = [valor for _, valor in datos]
+
+    axes.clear()
+    axes.set_title(titulo)
+    axes.set_xlabel(ETIQUETA_X)
+    axes.set_ylabel(etiqueta_y)
+    axes.plot(
+        fechas,
+        valores,
+        color=color,
+        linewidth=1.8,
+        marker="o",
+        markersize=4,
+    )
+    axes.grid(True, alpha=0.3)
+    axes.xaxis.set_major_locator(AutoDateLocator(tz=ZONA_BOGOTA, maxticks=8))
+    axes.xaxis.set_major_formatter(DateFormatter("%d/%m %H:%M", tz=ZONA_BOGOTA))
+    if len(fechas) == 1:
+        axes.set_xlim(
+            fechas[0] - timedelta(minutes=1), fechas[0] + timedelta(minutes=1)
+        )
+    figura.autofmt_xdate(rotation=30)
+
+    return len(datos)
+
+
 def renderizar_temperatura(
     figura: Figure,
     axes,
@@ -172,37 +261,43 @@ def renderizar_temperatura(
     datos, deja un mensaje visible en el area de la grafica.
     """
     datos = preparar_datos_temperatura(mediciones, desde, hasta)
-    if not datos:
-        _dibujar_sin_datos(axes, MENSAJE_SIN_DATOS)
-        return 0
-
-    fechas = [fecha for fecha, _ in datos]
-    temperaturas = [temperatura for _, temperatura in datos]
-
-    axes.clear()
-    axes.set_title(TITULO)
-    axes.set_xlabel(ETIQUETA_X)
-    axes.set_ylabel(ETIQUETA_Y)
-    axes.plot(
-        fechas,
-        temperaturas,
+    return _renderizar_serie(
+        figura,
+        axes,
+        datos,
+        titulo=TITULO_TEMPERATURA,
+        etiqueta_y=ETIQUETA_Y_TEMPERATURA,
+        mensaje_vacio=MENSAJE_SIN_DATOS_TEMPERATURA,
         color="#c0392b",
-        linewidth=1.8,
-        marker="o",
-        markersize=4,
     )
-    axes.grid(True, alpha=0.3)
-    axes.xaxis.set_major_locator(AutoDateLocator(tz=ZONA_BOGOTA, maxticks=8))
-    axes.xaxis.set_major_formatter(DateFormatter("%d/%m %H:%M", tz=ZONA_BOGOTA))
-    if len(fechas) == 1:
-        axes.set_xlim(fechas[0] - timedelta(minutes=1), fechas[0] + timedelta(minutes=1))
-    figura.autofmt_xdate(rotation=30)
-
-    return len(datos)
 
 
-class GraficaTemperatura:
-    """Widget Tkinter que incrusta una grafica de temperatura reutilizable."""
+def renderizar_humedad(
+    figura: Figure,
+    axes,
+    mediciones: Iterable[Mapping[str, object]],
+    desde: datetime | date | str | None = None,
+    hasta: datetime | date | str | None = None,
+) -> int:
+    """Dibuja la serie de humedad sobre ``axes`` y devuelve el numero de puntos.
+
+    Reutiliza la misma figura y ejes recibidos. La escala Y es independiente
+    (en %) porque el componente dibuja solo humedad en su propio ``Axes``.
+    """
+    datos = preparar_datos_humedad(mediciones, desde, hasta)
+    return _renderizar_serie(
+        figura,
+        axes,
+        datos,
+        titulo=TITULO_HUMEDAD,
+        etiqueta_y=ETIQUETA_Y_HUMEDAD,
+        mensaje_vacio=MENSAJE_SIN_DATOS_HUMEDAD,
+        color="#2980b9",
+    )
+
+
+class _GraficaSerie:
+    """Base de widget Tkinter que incrusta una grafica reutilizable."""
 
     def __init__(self, maestro, figura: Figure | None = None) -> None:
         if FigureCanvasTkAgg is None:  # pragma: no cover
@@ -213,6 +308,14 @@ class GraficaTemperatura:
         self.widget = self.canvas.get_tk_widget()
         self.actualizar([])
 
+    def _renderizar(
+        self,
+        mediciones: Sequence[Mapping[str, object]],
+        desde: datetime | date | str | None,
+        hasta: datetime | date | str | None,
+    ) -> int:
+        raise NotImplementedError
+
     def actualizar(
         self,
         mediciones: Sequence[Mapping[str, object]],
@@ -220,8 +323,22 @@ class GraficaTemperatura:
         hasta: datetime | date | str | None = None,
     ) -> int:
         """Redibuja la misma figura con las lecturas recibidas."""
-        cantidad = renderizar_temperatura(
-            self.figura, self.axes, mediciones, desde, hasta
-        )
+        cantidad = self._renderizar(mediciones, desde, hasta)
         self.canvas.draw_idle()
         return cantidad
+
+
+class GraficaTemperatura(_GraficaSerie):
+    """Widget Tkinter que incrusta una grafica de temperatura reutilizable."""
+
+    def _renderizar(self, mediciones, desde, hasta) -> int:
+        return renderizar_temperatura(
+            self.figura, self.axes, mediciones, desde, hasta
+        )
+
+
+class GraficaHumedad(_GraficaSerie):
+    """Widget Tkinter que incrusta una grafica de humedad reutilizable."""
+
+    def _renderizar(self, mediciones, desde, hasta) -> int:
+        return renderizar_humedad(self.figura, self.axes, mediciones, desde, hasta)
