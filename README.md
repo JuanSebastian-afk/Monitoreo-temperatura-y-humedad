@@ -106,6 +106,20 @@ ON mediciones (medida_en);
 
 Guardar fechas UTC con formato fijo (ejemplo: `2026-11-27T18:00:00Z`) y mostrar hora local. Validar números finitos y rangos del sensor en Python. Usar SQL parametrizado, transacciones y conexiones por solicitud. Separar bases de pruebas y mediciones reales.
 
+### Consultas
+
+`server/database.py` implementa el acceso a `mediciones` para un único sensor. `inicializar_db()` ejecuta `server/schema.sql` y se puede repetir sin borrar filas ni duplicar `idx_mediciones_fecha`:
+
+```python
+from server.database import consultar_mediciones, consultar_ultima, inicializar_db
+
+inicializar_db()
+historial = consultar_mediciones()   # ordenado por medida_en e id
+ultima = consultar_ultima()          # None si no hay registros
+```
+
+Las consultas usan SQL parametrizado y el plan de ejecución recorre `idx_mediciones_fecha` (`USING INDEX`) para `ORDER BY medida_en`, sin ordenar en una tabla temporal.
+
 ## API REST (contrato propuesto)
 
 | Método | Ruta | Respuesta |
