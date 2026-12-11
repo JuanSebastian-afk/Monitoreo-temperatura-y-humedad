@@ -210,6 +210,22 @@ Integración con el cliente (MDS-24, Oscar): consumir con timeout, mostrar `medi
 
 Este PR (`feature/MDS-12-historial`) debe incluir también MDS-24 (tabla Tkinter, Oscar) y MDS-25 (verificación/limpieza, Samuel). Esas ramas aún no están publicadas; al integrarlas, no crear ramas nuevas para la misma HU.
 
+### Filtro por fechas implementado (MDS-43)
+
+`GET /mediciones?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` filtra por días de `America/Bogota`:
+
+- `desde` es inclusivo desde las 00:00 de ese día; `hasta` incluye todo el día final (límite exclusivo en la medianoche del día siguiente).
+- Los límites se convierten a UTC antes de consultar SQLite, con SQL parametrizado y orden estable por `medida_en` e `id`.
+- `desde` y `hasta` son independientes: si falta uno, ese extremo queda abierto. Un parámetro vacío o con solo espacios equivale a ausente, de modo que "Limpiar" en Tkinter no envía filtro.
+- Formato estricto `AAAA-MM-DD`; fechas imposibles, formatos inválidos o `desde > hasta` responden 400 con `{"error": "..."}`.
+- Un rango válido sin filas responde 200 con `[]`; sin filtros responde 200 con todo el historial.
+
+```bash
+curl -s 'http://127.0.0.1:5000/mediciones?desde=2026-11-27&hasta=2026-11-28'
+```
+
+Contrato acordado con Oscar (MDS-44): los controles Tkinter deben omitir el parámetro al limpiar, enviar solo los extremos diligenciados, mostrar el error 400 y distinguir `[]` de un fallo de conexión. La rama de MDS-44 aún no está publicada; su integración y la verificación visual de Aplicar/Limpiar quedan pendientes en este PR.
+
 ## Requisitos
 
 - Git y Python 3.11 o superior para servidor, cliente y simulador (propuesta por confirmar).
