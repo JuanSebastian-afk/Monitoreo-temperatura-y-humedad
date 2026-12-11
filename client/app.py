@@ -1,4 +1,4 @@
-﻿"""Ventana Tkinter del historial de mediciones (MDS-24).
+"""Ventana Tkinter del historial de mediciones (MDS-24).
 
 La consulta HTTP se ejecuta en un hilo de fondo y el resultado se publica en
 una cola. La interfaz revisa esa cola con ``root.after`` para actualizar la

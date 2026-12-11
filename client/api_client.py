@@ -1,15 +1,8 @@
-<<<<<<< HEAD
-﻿"""Cliente HTTP del historial de mediciones.
+"""Cliente HTTP del historial de mediciones.
 
 La URL y el timeout se pueden pasar como argumento o configurar con las
 variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``. La vista Tkinter
 reutiliza exactamente esta configuracion.
-=======
-"""Clientes HTTP para consultar mediciones al servidor Flask.
-
-La URL y el timeout se pueden pasar como argumento o configurar con las
-variables de entorno ``SERVER_URL`` y ``TIMEOUT_SEGUNDOS``.
->>>>>>> 38b15e0c22c9bb5853106fb13a521d81122840ed
 """
 
 from __future__ import annotations

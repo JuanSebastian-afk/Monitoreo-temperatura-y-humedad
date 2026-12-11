@@ -1,4 +1,4 @@
-﻿"""Graficas de lineas reutilizables para la interfaz Tkinter.
+"""Graficas de lineas reutilizables para la interfaz Tkinter.
 
 El componente mantiene una unica ``Figure`` y un unico ``Axes`` durante toda la
 vida de la ventana. Cada actualizacion limpia esos mismos objetos y vuelve a
