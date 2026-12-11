@@ -339,7 +339,7 @@ python -m device.simulator
 python -m client.app
 ```
 
-Para probar con hardware, iniciar Flask con `--host 0.0.0.0` en una red local autorizada, sin debug. Configurar la IP LAN del servidor en dispositivo y cliente; permitir el puerto 5000 solo en la red autorizada. No exponer el servidor de desarrollo a internet. Ejecutar `python -m device.sensor` en Raspberry Pi cuando esté implementado.
+Para probar con hardware, iniciar Flask con `--host 0.0.0.0` en una red local autorizada, sin debug. Configurar la IP LAN del servidor en dispositivo y cliente; permitir el puerto 5000 solo en la red autorizada. No exponer el servidor de desarrollo a internet. Ejecutar `python -m device.sensor` en la Raspberry Pi para leer el sensor real.
 
 Configuración: `SERVER_URL` (http://127.0.0.1:5000), `TIMEOUT_SEGUNDOS` (5), `INTERVALO_SEGUNDOS` (10), `DB_PATH` (ruta SQLite).
 
@@ -368,9 +368,62 @@ Salida de ejemplo (los valores dependen de la semilla y del instante):
 - Al integrar las lecturas con el servidor, usar una base de prueba (`DB_PATH` temporal o `db_path`), nunca `server/mediciones.db` durante las pruebas.
 - Pruebas del simulador: `python -m unittest tests.test_simulator -v`.
 
+### Lectura del sensor GrovePi (MDS-6 / MDS-16)
+
+Hardware confirmado por Christopher:
+
+- Kit Raspberry Pi 3 Model B, Raspbian 9 stretch, GrovePi+ v3.0 (I2C 0x04).
+- Sensor Grove Temperature & Humidity v1.2 azul (DHT11).
+- Lectura `grovepi.dht(PUERTO, TIPO)` con `TIPO = 0`; puerto digital D4 (`PUERTO = 4`), configurable.
+- Python 3.5.3 en la Pi: `device/sensor.py` no usa f-strings, dataclasses, anotaciones de variables ni funciones de Python 3.6 o superior.
+
+`device/sensor.py` descarta la primera lectura por omisión porque puede ser inestable. El puerto y el tipo se configuran con `--pin` y `--tipo` (alias `--modulo`). Cada lectura se valida, se redondea a dos decimales y `medida_en` usa el mismo formato UTC con sufijo `Z` que `device/simulator.py`.
+
+Comando exacto para Christopher en la Raspberry Pi, desde la raíz del repositorio:
+
+```bash
+cd /home/pi/Monitoreo-temperatura-y-humedad
+git fetch origin
+git checkout feature/MDS-6-lectura-sensor
+git pull --ff-only
+python3 -m device.sensor --pin 4 --tipo 0 --cantidad 3 --intervalo 10
+```
+
+Salida de ejemplo (sin `"simulado"`, porque la lectura proviene del hardware y ya se descartó la primera):
+
+```json
+{"temperatura": 27.0, "humedad": 58.0, "unidades": {"temperatura": "°C", "humedad": "%"}, "medida_en": "2026-12-11T20:00:10Z"}
+{"temperatura": 27.0, "humedad": 57.0, "unidades": {"temperatura": "°C", "humedad": "%"}, "medida_en": "2026-12-11T20:00:20Z"}
+{"temperatura": 27.0, "humedad": 57.0, "unidades": {"temperatura": "°C", "humedad": "%"}, "medida_en": "2026-12-11T20:00:30Z"}
+```
+
+- `--pin` es el puerto digital (D4 = 4) y `--tipo` es el tipo de DHT: `0` azul (kit confirmado), `1` blanco. `--modulo` es un alias de `--tipo`.
+- `--cantidad` limita las muestras válidas entregadas; si se omite, el proceso continúa hasta `Ctrl+C`. La lectura descartada no cuenta como muestra.
+- `--intervalo` define los segundos entre muestras y también se puede configurar con `INTERVALO_SEGUNDOS` (10 por defecto). El valor `0` no espera entre muestras.
+- `--sin-descartar-primera` conserva la primera lectura; se usa solo para diagnóstico.
+- `validar_lectura` rechaza booleanos, textos, números no finitos y valores fuera de 0–50 °C o 0–100 %. Las mediciones conservan el contrato del servidor (`temperatura`, `humedad`, `medida_en`); `SalidaLocal` agrega `unidades` al JSON local y no las envía en el cuerpo de la API.
+- La adquisición y el transporte están separados: `LectorGrovePi` encapsula `grovepi.dht`, `SalidaLocal` imprime cada línea y, a partir de MDS-30, se puede inyectar un transporte HTTP sin cambiar la lectura.
+- La importación de `grovepi` es diferida; las pruebas usan un doble inyectado (sin GrovePi, sin hardware y sin Flask) y verifican la sintaxis con `ast.parse(..., feature_version=(3, 5))`.
+
+#### Resultado simulado (PC, sin GrovePi ni hardware)
+
+Con un doble que reproduce la evidencia física 32/66, 27/58 y 27/57 y descarta la primera lectura, el comando local `python -m device.sensor --pin 4 --tipo 0 --cantidad 2 --intervalo 0` entrega 27/58 y 27/57, con `medida_en` terminado en `Z` y las unidades `°C` y `%`. Resultado local: **31/31 pruebas del sensor OK** con `python -m unittest tests.test_sensor -v` y **105/105 pruebas de la suite completa OK** con `python -m unittest discover -s tests -v`.
+
+#### Pendiente de confirmación física
+
+No fue posible ejecutar el sensor real desde este entorno de PC. Christopher debe correr el comando anterior en la Pi y confirmar:
+
+- lectura real en el puerto D4 con `TIPO = 0`;
+- que la primera lectura se descarta y las siguientes son estables;
+- recuperación ante desconexión o lectura inválida del sensor;
+- que `medida_en` termina en `Z` y que la salida no incluye `"simulado"`.
+
+Registrar el resultado en Jira/Confluence. La integración HTTP con el servidor corresponde a MDS-30.
+
 ## Pruebas e integración continua
 
 - Pruebas unitarias de validación y persistencia con SQLite temporal.
+- Lectura del sensor con lector inyectado: validación, rangos, muestreo periódico y salida JSON sin hardware.
 - Vista de historial sin ventana ni servidor real: varias filas, historial vacío y error de conexión.
 - Caja negra: POST válido/inválido, última lectura, historial vacío, filtros y persistencia tras reinicio.
 - Integración con simulador y hardware real; desconexión, recuperación y actualización de GUI.
