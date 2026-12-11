@@ -209,6 +209,42 @@ git push -u origin feature/MDS-40-filtros-fecha
 
 Abrir PR hacia dev, revisar y probar antes de integrar. Para cada entrega, PR de dev hacia main. No trabajar directamente en main. Usar claves MDS-XX en ramas, commits y títulos de PR. La vinculación automática requiere autorizar GitHub for Atlassian; los enlaces por sí solos no confirman la integración.
 
+### Rama compartida por HU y PR hacia `dev`
+
+Pasos que faltaban para integrar una HU sin duplicar ramas:
+
+1. El coordinador parte de `origin/dev` actualizado y publica una sola rama por HU:
+   ```bash
+   git fetch origin
+   git switch --no-track -c chore/MDS-7-integracion-github origin/dev
+   git push -u origin chore/MDS-7-integracion-github
+   ```
+2. Los colaboradores recuperan la misma rama; no crean otra para su subtarea:
+   ```bash
+   git fetch origin
+   git switch --track origin/chore/MDS-7-integracion-github
+   git pull --ff-only
+   ```
+3. Cada subtarea hace commits pequeños con la clave de la HU y, si aplica, la de la subtarea. Separar implementación, pruebas y documentación cuando sean cambios reales.
+4. Abrir un único PR de la rama de la HU hacia `dev`. Título con la clave del padre, por ejemplo `MDS-7 Integración de GitHub`; en el cuerpo enumerar las subtareas (`MDS-XX`) y el alcance.
+5. El PR solo se acepta cuando el panel de Desarrollo de Jira y el check de CI del PR se pueden inspeccionar y están en verde. El workflow de CI lo aporta la subtarea MDS-49 (Samuel); si aún no está publicado, coordinar con Samuel y no reemplazarlo por una verificación manual.
+
+### Promoción de versión de `dev` a `main`
+
+Pasos que faltaban para cerrar una entrega:
+
+1. Confirmar que `dev` está verde y sin PR pendientes de la versión.
+2. Abrir un PR de `dev` hacia `main` con título de la versión y la clave del padre, por ejemplo `MDS-7 v1.0 Integración de GitHub`.
+3. Revisar el diff completo `dev...main`, aprobar y fusionar; no hacer push directo a `main`.
+4. Etiquetar la versión en el merge y publicar el tag:
+   ```bash
+   git switch main
+   git pull --ff-only
+   git tag -a v1.0 -m "MDS-7 v1.0"
+   git push origin v1.0
+   ```
+5. Verificar el tag y el estado de `main` con `git log --oneline --decorate -5` y dejar la evidencia en Jira.
+
 ## Después de git pull
 
 | Si cambió... | Acción |
