@@ -343,6 +343,31 @@ Para probar con hardware, iniciar Flask con `--host 0.0.0.0` en una red local au
 
 Configuración: `SERVER_URL` (http://127.0.0.1:5000), `TIMEOUT_SEGUNDOS` (5), `INTERVALO_SEGUNDOS` (10), `DB_PATH` (ruta SQLite).
 
+### Simulador sin hardware (MDS-26)
+
+`device/simulator.py` genera lecturas sintéticas con el mismo contrato JSON del dispositivo (`temperatura`, `humedad` y `medida_en` en UTC) y agrega `"simulado": true` al escribir la salida local. No requiere GrovePi ni dependencias externas.
+
+Comando para producir tres muestras sin hardware:
+
+```bash
+python -m device.simulator --semilla 7 --cantidad 3 --intervalo 0
+```
+
+Salida de ejemplo (los valores dependen de la semilla y del instante):
+
+```json
+{"simulado": true, "temperatura": 22.53, "humedad": 42.54, "medida_en": "2026-11-27T18:00:00Z"}
+{"simulado": true, "temperatura": 27.11, "humedad": 38.62, "medida_en": "2026-11-27T18:00:10Z"}
+{"simulado": true, "temperatura": 25.5, "humedad": 53.28, "medida_en": "2026-11-27T18:00:20Z"}
+```
+
+- `--semilla` fija la secuencia para reproducir resultados.
+- `--cantidad` limita las muestras; si se omite, el proceso continúa hasta `Ctrl+C`.
+- `--intervalo` define los segundos entre muestras; también se puede configurar con `INTERVALO_SEGUNDOS` (10 por defecto). El valor `0` no espera entre muestras.
+- La generación (`generar_medicion`) y el transporte (`SalidaLocal`) están separados. Antes de MDS-30 basta la salida local; después se podrá inyectar un transporte que use el mismo cliente HTTP del dispositivo sin cambiar la generación.
+- Al integrar las lecturas con el servidor, usar una base de prueba (`DB_PATH` temporal o `db_path`), nunca `server/mediciones.db` durante las pruebas.
+- Pruebas del simulador: `python -m unittest tests.test_simulator -v`.
+
 ## Pruebas e integración continua
 
 - Pruebas unitarias de validación y persistencia con SQLite temporal.
