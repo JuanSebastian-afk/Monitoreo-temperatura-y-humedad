@@ -24,11 +24,12 @@ RUTA_ESQUEMA = Path(__file__).with_name("schema.sql")
 VARIABLE_DB_PATH = "DB_PATH"
 RUTA_DB_PREDETERMINADA = Path(__file__).with_name("mediciones.db")
 
-SQL_HISTORICO = """
+SQL_CAMPOS_HISTORICO = """
 SELECT id, temperatura, humedad, medida_en, recibida_en
 FROM mediciones
-ORDER BY medida_en, id
 """
+SQL_ORDEN_HISTORICO = " ORDER BY medida_en, id"
+SQL_HISTORICO = SQL_CAMPOS_HISTORICO + SQL_ORDEN_HISTORICO
 
 
 def ruta_db(db_path: str | os.PathLike | None = None) -> Path:
@@ -111,15 +112,33 @@ def insertar_medicion(
 
 
 def consultar_mediciones(
+    desde: str | None = None,
+    hasta: str | None = None,
     db_path: str | os.PathLike | None = None,
 ) -> list[dict[str, object]]:
-    """Devuelve el historial de más antigua a más reciente.
+    """Devuelve el historial filtrado por límites UTC ya normalizados.
 
+    ``desde`` es inclusivo y ``hasta`` exclusivo; ``None`` omite el límite.
     Ordena por ``medida_en`` y desempata por ``id`` ascendente. Una base
-    vacía produce una lista vacía.
+    vacía produce una lista vacía. Todos los valores se enlazan como
+    parámetros.
     """
+    condiciones: list[str] = []
+    parametros: list[str] = []
+    if desde is not None:
+        condiciones.append("medida_en >= ?")
+        parametros.append(desde)
+    if hasta is not None:
+        condiciones.append("medida_en < ?")
+        parametros.append(hasta)
+
+    sql = SQL_CAMPOS_HISTORICO
+    if condiciones:
+        sql += " WHERE " + " AND ".join(condiciones)
+    sql += SQL_ORDEN_HISTORICO
+
     with conexion_db(db_path) as conexion:
-        filas = conexion.execute(SQL_HISTORICO).fetchall()
+        filas = conexion.execute(sql, parametros).fetchall()
     return [dict(fila) for fila in filas]
 
 
