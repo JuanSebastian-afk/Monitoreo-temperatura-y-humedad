@@ -1,9 +1,10 @@
-﻿"""Pruebas de la grafica reutilizable de humedad (MDS-47)."""
+﻿"""Pruebas de la grafica reutilizable de humedad (MDS-47/MDS-48)."""
 
 import unittest
 from datetime import date
 from unittest.mock import patch
 
+import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 
 from client.charts import (
@@ -21,6 +22,19 @@ LECTURAS_MDS48 = [
     {"id": 2, "temperatura": 22.5, "humedad": 50.0, "medida_en": "2026-11-27T18:10:00Z"},
     {"id": 3, "temperatura": 23.0, "humedad": 100.0, "medida_en": "2026-11-27T18:20:00Z"},
     {"id": 4, "temperatura": 24.0, "humedad": None, "medida_en": "2026-11-27T18:30:00Z"},
+]
+
+
+LECTURAS_MDS48_BORDE = [
+    {"id": 10, "humedad": 0.0, "medida_en": "2026-11-27T18:00:00Z"},
+    {"id": 11, "humedad": 12.345, "medida_en": "2026-11-27T18:05:00Z"},
+    {"id": 12, "humedad": 100.0, "medida_en": "2026-11-27T18:10:00Z"},
+    {"id": 13, "humedad": -1.5, "medida_en": "2026-11-27T18:15:00Z"},
+    {"id": 14, "humedad": 120.0, "medida_en": "2026-11-27T18:20:00Z"},
+    {"id": 15, "humedad": float("nan"), "medida_en": "2026-11-27T18:25:00Z"},
+    {"id": 16, "humedad": float("inf"), "medida_en": "2026-11-27T18:30:00Z"},
+    {"id": 17, "humedad": "50", "medida_en": "2026-11-27T18:35:00Z"},
+    {"id": 18, "humedad": 55.5, "medida_en": None},
 ]
 
 
@@ -76,11 +90,29 @@ class DatosHumedadTest(unittest.TestCase):
 
         self.assertEqual([humedad for _, humedad in datos], [0.0, 50.0, 100.0])
 
+    def test_omite_valores_fuera_de_rango_no_finitos_o_tipo_invalido(self):
+        datos = preparar_datos_humedad(LECTURAS_MDS48_BORDE)
+
+        self.assertEqual([humedad for _, humedad in datos], [0.0, 12.345, 100.0])
+
+    def test_acepta_decimales_dentro_del_rango(self):
+        mediciones = [
+            {"id": 1, "humedad": 33.33, "medida_en": "2026-11-27T18:00:00Z"},
+            {"id": 2, "humedad": 66.67, "medida_en": "2026-11-27T18:10:00Z"},
+        ]
+
+        datos = preparar_datos_humedad(mediciones)
+
+        self.assertEqual([humedad for _, humedad in datos], [33.33, 66.67])
+
 
 class RenderizadoHumedadTest(unittest.TestCase):
     def setUp(self):
         self.figura = Figure()
         self.axes = self.figura.add_subplot(111)
+
+    def tearDown(self):
+        plt.close(self.figura)
 
     def test_muestra_mensaje_claro_cuando_no_hay_datos(self):
         cantidad = renderizar_humedad(self.figura, self.axes, [])
@@ -109,6 +141,26 @@ class RenderizadoHumedadTest(unittest.TestCase):
 
         self.assertEqual(self.axes.get_ylabel(), "Humedad (%)")
         self.assertEqual(self.axes.get_title(), "Evolucion de humedad")
+        self.assertGreaterEqual(self.axes.get_ylim()[0], -5)
+        self.assertLessEqual(self.axes.get_ylim()[1], 110)
+
+    def test_ignora_valores_invalidos_o_fuera_de_rango_al_renderizar(self):
+        cantidad = renderizar_humedad(self.figura, self.axes, LECTURAS_MDS48_BORDE)
+
+        self.assertEqual(cantidad, 3)
+        self.assertEqual(list(self.axes.lines[0].get_ydata()), [0.0, 12.345, 100.0])
+
+    def test_varios_refrescos_no_crean_figuras_nuevas_en_pyplot(self):
+        plt.close("all")
+        inicial = len(plt.get_fignums())
+        figura = Figure()
+        axes = figura.add_subplot(111)
+        try:
+            for datos in (LECTURAS_MDS48, [], LECTURAS_MDS48_BORDE, LECTURAS_MDS48[:2], []):
+                renderizar_humedad(figura, axes, datos)
+            self.assertEqual(len(plt.get_fignums()), inicial)
+        finally:
+            plt.close(figura)
 
 
 class _CanvasFalso:

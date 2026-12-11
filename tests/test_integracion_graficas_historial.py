@@ -1,4 +1,4 @@
-﻿"""Pruebas de integracion de la vista de historial (MDS-47)."""
+﻿"""Pruebas de integracion de la vista de historial (MDS-47/MDS-48)."""
 
 import queue
 import unittest
@@ -131,6 +131,45 @@ class IntegracionGraficasHistorialTest(unittest.TestCase):
         self.assertEqual(len(grafica_temp.actualizaciones), 3)
         self.assertEqual(len(grafica_hum.actualizaciones), 3)
         self.assertEqual(grafica_hum.actualizaciones[-1], ([], None, None))
+
+    def test_cambios_consecutivos_de_filtro_datos_vacio_datos(self):
+        frame = _construir_frame()
+        grafica_temp = frame._grafica_temperatura
+        grafica_hum = frame._grafica_humedad
+
+        frame._desde = "2026-11-27"
+        frame._hasta = "2026-11-27"
+        frame._cola.put(("ok", LECTURAS_MDS48))
+        frame._revisar_cola()
+
+        frame._desde = "2026-11-28"
+        frame._hasta = "2026-11-28"
+        frame._cola.put(("ok", []))
+        frame._revisar_cola()
+
+        frame._desde = "2026-11-27"
+        frame._hasta = "2026-11-27"
+        frame._cola.put(("ok", LECTURAS_MDS48))
+        frame._revisar_cola()
+
+        self.assertIs(frame._grafica_temperatura, grafica_temp)
+        self.assertIs(frame._grafica_humedad, grafica_hum)
+        self.assertEqual(
+            grafica_temp.actualizaciones,
+            [
+                (LECTURAS_MDS48, "2026-11-27", "2026-11-27"),
+                ([], "2026-11-28", "2026-11-28"),
+                (LECTURAS_MDS48, "2026-11-27", "2026-11-27"),
+            ],
+        )
+        self.assertEqual(
+            grafica_hum.actualizaciones,
+            [
+                (LECTURAS_MDS48, "2026-11-27", "2026-11-27"),
+                ([], "2026-11-28", "2026-11-28"),
+                (LECTURAS_MDS48, "2026-11-27", "2026-11-27"),
+            ],
+        )
 
     def test_aplicar_y_limpiar_filtro_pasan_parametros_a_consulta(self):
         consultas = []
