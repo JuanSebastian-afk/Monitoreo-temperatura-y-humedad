@@ -1,8 +1,10 @@
 """Ventana principal de escritorio para monitorear la ultima medicion.
 
 La aplicacion consume ``GET /mediciones/ultima`` y muestra temperatura,
-humedad y fecha/hora. La URL y el intervalo se pueden configurar por linea de
-comandos o con las variables de entorno descritas en :mod:`client.api_client`.
+humedad y fecha/hora. Las consultas se ejecutan en hilos en segundo plano y
+los widgets se actualizan con ``root.after``. La URL y el intervalo se pueden
+configurar por linea de comandos o con las variables de entorno descritas en
+:mod:`client.api_client`.
 
 Ejecucion desde la raiz del repositorio::
 
@@ -12,16 +14,19 @@ Ejecucion desde la raiz del repositorio::
 from __future__ import annotations
 
 import argparse
+import queue
 import tkinter as tk
 from tkinter import ttk
 
 from client.api_client import (
-    ErrorConexion,
-    SinMediciones,
-    UltimaMedicion,
+    ClienteUltimaMedicion,
     formatear_fecha_hora,
     resolver_url,
-    ClienteUltimaMedicion,
+)
+from client.monitor import (
+    EstadoConsulta,
+    MonitorUltimaMedicion,
+    ResultadoConsulta,
 )
 
 INTERVALO_PREDETERMINADO = 7.0
@@ -54,7 +59,7 @@ def analizar_argumentos(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 class VentanaMonitoreo:
-    """Construye y actualiza los widgets de la ventana principal."""
+    """Construye los widgets y aplica los resultados que llegan de los hilos."""
 
     def __init__(
         self,
@@ -71,8 +76,16 @@ class VentanaMonitoreo:
         self.fecha = tk.StringVar(value="Sin datos")
         self.estado = tk.StringVar(value="Listo para consultar.")
 
+        self._cola_resultados: queue.Queue[ResultadoConsulta] = queue.Queue()
+        self._monitor = MonitorUltimaMedicion(
+            cliente,
+            intervalo_segundos=intervalo_segundos,
+            al_resultado=self._cola_resultados.put,
+        )
+        self._after_id: str | None = None
+
         self.raiz.title("Monitoreo de temperatura y humedad")
-        self.raiz.minsize(440, 300)
+        self.raiz.minsize(440, 320)
         self.raiz.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.raiz.bind("<F5>", lambda _evento: self.actualizar_ahora())
         self._construir_interfaz()
@@ -104,7 +117,7 @@ class VentanaMonitoreo:
             font=("TkDefaultFont", 26, "bold"),
         ).grid(row=4, column=0, sticky="w", pady=(0, 10))
 
-        ttk.Label(marco, text="Fecha y hora de la medicion").grid(
+        ttk.Label(marco, text="Fecha y hora de la medicion (hora local)").grid(
             row=5, column=0, sticky="w"
         )
         ttk.Label(
@@ -128,29 +141,45 @@ class VentanaMonitoreo:
         ).grid(row=9, column=0, sticky="w")
         ttk.Label(
             marco,
-            text=f"Servidor: {self.cliente.url}",
+            text=(
+                f"Actualizacion automatica cada {self.intervalo_segundos:g} s. "
+                f"Servidor: {self.cliente.url}"
+            ),
             foreground="#555555",
             wraplength=400,
         ).grid(row=10, column=0, sticky="w", pady=(6, 0))
 
     def iniciar(self) -> None:
-        """Muestra la ventana y realiza la primera consulta."""
-        self.actualizar_ahora()
+        """Empieza a procesar resultados y lanza la primera consulta."""
+        self._after_id = self.raiz.after(100, self._procesar_resultados)
+        self._monitor.iniciar()
 
     def actualizar_ahora(self) -> None:
-        """Consulta el servidor y actualiza los widgets."""
-        self.estado.set("Consultando el servidor...")
-        self.raiz.update_idletasks()
-        try:
-            medicion = self.cliente.consultar()
-        except SinMediciones:
-            self._mostrar_sin_datos()
-        except ErrorConexion as exc:
-            self.estado.set(f"Error de conexion: {exc}")
+        """Solicita una consulta manual sin bloquear el hilo de Tkinter."""
+        if self._monitor.solicitar_actualizacion():
+            self.estado.set("Consultando el servidor...")
         else:
-            self._mostrar_medicion(medicion)
+            self.estado.set("Ya hay una consulta en curso.")
 
-    def _mostrar_medicion(self, medicion: UltimaMedicion) -> None:
+    def _procesar_resultados(self) -> None:
+        try:
+            while True:
+                self._mostrar_resultado(self._cola_resultados.get_nowait())
+        except queue.Empty:
+            pass
+        self._after_id = self.raiz.after(100, self._procesar_resultados)
+
+    def _mostrar_resultado(self, resultado: ResultadoConsulta) -> None:
+        if resultado.estado is EstadoConsulta.OK and resultado.medicion is not None:
+            self._mostrar_medicion(resultado)
+        elif resultado.estado is EstadoConsulta.SIN_DATOS:
+            self._mostrar_sin_datos()
+        else:
+            self.estado.set(f"Error de conexion: {resultado.mensaje}")
+
+    def _mostrar_medicion(self, resultado: ResultadoConsulta) -> None:
+        medicion = resultado.medicion
+        assert medicion is not None
         self.temperatura.set(f"{medicion.temperatura:.1f} °C")
         self.humedad.set(f"{medicion.humedad:.1f} %")
         self.fecha.set(formatear_fecha_hora(medicion.medida_en))
@@ -163,6 +192,11 @@ class VentanaMonitoreo:
         self.estado.set("Aun no hay mediciones registradas en el servidor.")
 
     def cerrar(self) -> None:
+        """Detiene las consultas periodicas y cierra la ventana."""
+        self._monitor.detener()
+        if self._after_id is not None:
+            self.raiz.after_cancel(self._after_id)
+            self._after_id = None
         self.raiz.destroy()
 
 
