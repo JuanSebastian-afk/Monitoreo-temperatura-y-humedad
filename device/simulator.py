@@ -10,8 +10,8 @@ La generacion y el transporte estan separados a proposito:
 * :func:`generar_medicion` y :class:`Simulador` producen el diccionario del
   contrato.
 * :class:`SalidaLocal` lo imprime como una linea JSON.
-* A partir de MDS-30 se puede inyectar un transporte que use el mismo cliente
-  HTTP del dispositivo; no es necesario cambiar la generacion.
+* Con ``--enviar`` se inyecta :class:`device.api_client.ClienteHTTP`, el mismo
+  cliente que usara el lector real; no es necesario cambiar la generacion.
 
 Cualquier integracion con el servidor debe apuntar a una base de prueba
 (``db_path`` temporal o ``DB_PATH``), nunca a ``server/mediciones.db``.
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import random
@@ -208,6 +209,14 @@ def construir_parser() -> argparse.ArgumentParser:
             f"o {INTERVALO_PREDETERMINADO_SEGUNDOS:g}"
         ),
     )
+    parser.add_argument(
+        "--enviar",
+        action="store_true",
+        help=(
+            "envia cada muestra a POST /mediciones con device.api_client; "
+            "usa SERVER_URL y TIMEOUT_SEGUNDOS"
+        ),
+    )
     return parser
 
 
@@ -215,6 +224,16 @@ def main(argv: list[str] | None = None) -> int:
     """Punto de entrada de ``python -m device.simulator``."""
     parser = construir_parser()
     argumentos = parser.parse_args(argv)
+    transporte = None
+    if argumentos.enviar:
+        try:
+            from device.api_client import ClienteHTTP
+
+            transporte = ClienteHTTP()
+        except (ImportError, ValueError) as error:
+            parser.error("no se pudo configurar el envio HTTP: %s" % error)
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
     try:
         intervalo = (
             argumentos.intervalo
@@ -224,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         simulador = Simulador(
             semilla=argumentos.semilla,
             intervalo_segundos=intervalo,
+            transporte=transporte,
         )
     except ValueError as error:
         parser.error(str(error))
