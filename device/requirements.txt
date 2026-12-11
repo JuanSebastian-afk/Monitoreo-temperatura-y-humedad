@@ -1,0 +1,6 @@
+# Cliente HTTP del dispositivo (MDS-27).
+# La Raspberry Pi usa Python 3.5.3: requests < 2.26 es la ultima rama con
+# soporte para esa version. En equipos de desarrollo se instala una version
+# reciente.
+requests>=2.20,<2.26; python_version < "3.6"
+requests>=2.20; python_version >= "3.6"
