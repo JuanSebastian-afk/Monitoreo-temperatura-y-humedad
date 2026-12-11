@@ -195,7 +195,7 @@ class ReintentosTest(unittest.TestCase):
         self.assertEqual(dormir.call_args_list, [mock.call(0.25), mock.call(0.25)])
         self.assertEqual(
             [evento[1:] for evento in registro.eventos],
-            [(1, "no"), (2, "no"), (3, "no"), (3, "muestra omitida")],
+            [(1, "no"), (2, "no"), (3, "muestra omitida")],
         )
         self.assertTrue(
             all(evento[0] == "lectura nula" for evento in registro.eventos)
@@ -225,7 +225,7 @@ class ReintentosTest(unittest.TestCase):
         )
         self.assertEqual(
             [evento[2] for evento in registro.eventos],
-            ["no", "muestra omitida", "no", "muestra omitida"],
+            ["muestra omitida", "muestra omitida"],
         )
 
     def test_transmision_nunca_recibe_muestras_invalidas(self):

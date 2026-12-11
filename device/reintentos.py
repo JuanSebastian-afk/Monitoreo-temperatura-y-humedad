@@ -104,16 +104,18 @@ class SensorConReintentos(object):
                 medicion = self._leer_crudo()
             except Exception as error:
                 motivo = _describir_error(error)
-                self._anotar(motivo, intento, "no")
-                if intento < self.intentos and self.espera_segundos > 0:
-                    self._dormir(self.espera_segundos)
+                if intento == self.intentos:
+                    self._anotar(motivo, intento, "muestra omitida")
+                else:
+                    self._anotar(motivo, intento, "no")
+                    if self.espera_segundos > 0:
+                        self._dormir(self.espera_segundos)
                 continue
 
             if motivo is not None:
                 self._anotar(motivo, intento, "lectura valida")
             return medicion
 
-        self._anotar(motivo, self.intentos, "muestra omitida")
         return None
 
     def ejecutar(self, cantidad=None):
