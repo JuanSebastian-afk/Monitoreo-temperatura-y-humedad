@@ -120,6 +120,10 @@ Archivos principales de la rama de integración:
 ```text
 ├── device/
 │   ├── __init__.py
+│   ├── validacion.py         # Validación de lecturas del sensor
+│   ├── reintentos.py         # Reintentos y omisión de muestras inválidas
+│   ├── registro.py           # Log de validación y recuperación
+│   ├── demo_reintentos.py    # Secuencia de QA sin hardware
 │   └── simulator.py          # Generación de muestras para el ensayo
 ├── server/
 │   ├── app.py                # Rutas HTTP y validación
@@ -195,9 +199,48 @@ La respuesta normaliza esa hora a `2026-11-27T18:00:00Z`. El cliente la conviert
 | `TIMEOUT_SEGUNDOS` | Cliente HTTP del escritorio | 5 segundos |
 | `INTERVALO_SEGUNDOS` | Simulador | 10 segundos. La opción `--intervalo` tiene precedencia. |
 
+## Validación de lecturas del sensor
+
+`device/validacion.py` concentra las reglas que debe cumplir una lectura antes de convertirse en una medición. Rechaza booleanos, textos, números no finitos y valores fuera de 0–50 °C o 0–100 %; redondea a dos decimales y normaliza `medida_en` a UTC con sufijo `Z`. El módulo es compatible con Python 3.5, la versión de la Raspberry Pi, y no requiere GrovePi ni hardware.
+
+```python
+from device.validacion import validar_lectura, crear_medicion, validar_medicion
+
+validar_lectura(26.555, 65.234)  # (26.55, 65.23)
+
+medicion = crear_medicion(26.5, 65.2)
+# {"temperatura": 26.5, "humedad": 65.2, "medida_en": "..."}
+
+validar_medicion({
+    "temperatura": 26.5,
+    "humedad": 65.2,
+    "medida_en": "2026-11-27T13:00:00-05:00",
+})
+# medida_en queda como "2026-11-27T18:00:00Z"
+```
+
+La integración con el lector GrovePi de `device/sensor.py` (MDS-6) queda pendiente hasta que esa rama se fusione en `dev`; el módulo no modifica la adquisición ni el envío HTTP. Pruebas: `py -m unittest tests.test_validacion -v`.
+
+## Reintentos, registro y recuperación
+
+`device/reintentos.py` valida cada lectura y, si es nula, lanza una excepción o queda fuera de 0–50 °C / 0–100 %, reintenta hasta un máximo configurable con una espera entre intentos. Si se agotan, registra la omisión y continúa con la siguiente muestra; solo las mediciones válidas pasan al transporte.
+
+`device/registro.py` agrega una línea por evento en UTC con `fecha`, `motivo`, `intento` y `recuperacion` (por ejemplo, `no`, `lectura valida` o `muestra omitida`). No escribe en la salida estándar. La ruta se elige con el argumento `--log`, la variable `LOG_PATH` o, por defecto, `validacion_sensor.log`; `*.log` está incluido en `.gitignore`.
+
+Secuencia reproducible sin hardware:
+
+```text
+py -m device.demo_reintentos --log qa_validacion_sensor.log --espera 0
+Get-Content qa_validacion_sensor.log
+```
+
+Salida esperada: 3 mediciones válidas transmitidas `(26.5, 65.2)`, `(0.0, 0.0)` y `(50.0, 100.0)`, 1 muestra omitida y 8 líneas de log. Los módulos de `device/` mantienen la sintaxis de Python 3.5.3 (sin f-strings, dataclasses ni anotaciones de variables). Pruebas: `py -m unittest tests.test_validacion tests.test_reintentos tests.test_registro tests.test_recuperacion -v`.
+
+La secuencia detallada para QA está en [`docs/qa-validacion-sensor.md`](docs/qa-validacion-sensor.md).
+
 ## Pruebas y entrega
 
-Desde la raíz, ejecuta `python -m unittest discover -s tests -v`. Las pruebas usan bases temporales y cubren, entre otros casos, entradas inválidas, consulta vacía, orden del historial y persistencia. Para la aceptación física, registra el modelo y puerto del sensor, el ID de una lectura real y su consulta después del reinicio.
+Desde la raíz, ejecuta `py -m unittest discover -s tests -v` en Windows (en la Raspberry Pi usa `python3`). Las pruebas usan bases temporales y cubren, entre otros casos, entradas inválidas, consulta vacía, orden del historial y persistencia. Para la aceptación física, registra el modelo y puerto del sensor, el ID de una lectura real y su consulta después del reinicio.
 
 | Versión planificada | Sprints | Alcance |
 |---|---|---|
