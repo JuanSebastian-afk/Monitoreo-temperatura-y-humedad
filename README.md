@@ -106,6 +106,27 @@ ON mediciones (medida_en);
 
 Guardar fechas UTC con formato fijo (ejemplo: `2026-11-27T18:00:00Z`) y mostrar hora local. Validar números finitos y rangos del sensor en Python. Usar SQL parametrizado, transacciones y conexiones por solicitud. Separar bases de pruebas y mediciones reales.
 
+### Implementación
+
+`server/database.py` implementa el acceso previsto. Inicializar al arrancar y usar una conexión por solicitud:
+
+```python
+from server.database import inicializar_db, insertar_medicion
+
+inicializar_db()  # idempotente: crea tabla e índice si faltan
+
+medicion_id = insertar_medicion(
+    temperatura=26.5,
+    humedad=65.2,
+    medida_en="2026-11-27T18:00:00Z",
+)
+```
+
+- `insertar_medicion` valida campos obligatorios, números finitos y humedad entre 0 y 100; usa SQL parametrizado y una transacción.
+- `recibida_en` se genera en UTC si se omite; ambas fechas se normalizan a UTC con sufijo `Z`.
+- La ruta se toma del argumento `db_path`, de la variable `DB_PATH` o, por defecto, de `server/mediciones.db`.
+- Cada llamada abre y cierra su propia conexión. Solo el proceso servidor debe abrir el archivo.
+
 ## API REST (contrato propuesto)
 
 | Método | Ruta | Respuesta |
@@ -126,6 +147,48 @@ Ejemplo de POST:
 ```
 
 El servidor asigna id y recibida_en. Las fechas de filtro representan días en America/Bogota: inicio inclusivo y comienzo del día posterior al final exclusivo, convertidos a UTC. Las solicitudes tienen timeout y no bloquean el hilo de Tkinter.
+
+### POST /mediciones implementado (MDS-19)
+
+`server/app.py` implementa el endpoint sobre `server/database.py`:
+
+- Exige un objeto JSON con `temperatura`, `humedad` y `medida_en`.
+- Rechaza booleanos, textos y números no finitos; humedad fuera de 0–100 y temperatura fuera de 0–50 °C (ficha del Grove Temperature & Humidity Sensor documentado en Confluence; confirmar con el kit si usa otra revisión).
+- Acepta `medida_en` ISO 8601 con zona horaria y la normaliza a UTC con sufijo `Z`.
+- El servidor asigna `id` y `recibida_en`; responde 201 solo después del commit.
+- Entrada inválida: 400 con `{"error": "..."}` y sin insertar filas.
+- Fallo de almacenamiento: 500 controlado con `{"error": "no se pudo guardar la medicion"}`.
+
+Ejemplo verificado para Cristian:
+
+```bash
+curl -i -X POST http://127.0.0.1:5000/mediciones \
+  -H 'Content-Type: application/json' \
+  -d '{"temperatura": 26.5, "humedad": 65.2, "medida_en": "2026-11-27T13:00:00-05:00"}'
+```
+
+```http
+HTTP/1.1 201 CREATED
+Content-Type: application/json
+```
+
+```json
+{
+  "id": 1,
+  "temperatura": 26.5,
+  "humedad": 65.2,
+  "medida_en": "2026-11-27T18:00:00Z",
+  "recibida_en": "2026-12-10T23:43:25.123456Z"
+}
+```
+
+Respuesta de entrada inválida:
+
+```json
+{"error": "temperatura debe estar entre 0 y 50 °C"}
+```
+
+Pruebas: `python -m unittest discover -s tests -v` cubre petición válida, JSON malformado, cuerpo no objeto, campos y tipos inválidos, rangos, números no finitos, fecha inválida, fallo de escritura y persistencia tras recrear la app con el mismo archivo temporal.
 
 ## Requisitos
 

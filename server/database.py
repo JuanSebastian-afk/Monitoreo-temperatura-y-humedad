@@ -1,0 +1,141 @@
+"""Persistencia de mediciones en SQLite.
+
+Solo el proceso servidor debe abrir ``mediciones.db``. Flujo previsto:
+
+1. Al arrancar, llamar una vez a :func:`inicializar_db` (es idempotente).
+2. Por cada solicitud, usar :func:`conexion_db` o :func:`insertar_medicion`;
+   cada llamada abre y cierra su propia conexión.
+
+La ruta del archivo se resuelve en este orden: argumento ``db_path``,
+variable de entorno ``DB_PATH`` y, por defecto, ``server/mediciones.db``.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator
+
+RUTA_ESQUEMA = Path(__file__).with_name("schema.sql")
+VARIABLE_DB_PATH = "DB_PATH"
+RUTA_DB_PREDETERMINADA = Path(__file__).with_name("mediciones.db")
+
+
+def ruta_db(db_path: str | os.PathLike | None = None) -> Path:
+    """Devuelve la ruta efectiva del archivo SQLite."""
+    if db_path is not None:
+        return Path(db_path)
+    configurada = os.environ.get(VARIABLE_DB_PATH)
+    if configurada:
+        return Path(configurada)
+    return RUTA_DB_PREDETERMINADA
+
+
+def conectar(db_path: str | os.PathLike | None = None) -> sqlite3.Connection:
+    """Abre una conexión nueva; quien la recibe debe cerrarla."""
+    ruta = ruta_db(db_path)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    conexion = sqlite3.connect(ruta, timeout=5.0)
+    conexion.row_factory = sqlite3.Row
+    return conexion
+
+
+@contextmanager
+def conexion_db(
+    db_path: str | os.PathLike | None = None,
+) -> Iterator[sqlite3.Connection]:
+    """Conexión por solicitud que se cierra siempre al salir del bloque."""
+    conexion = conectar(db_path)
+    try:
+        yield conexion
+    finally:
+        conexion.close()
+
+
+def inicializar_db(db_path: str | os.PathLike | None = None) -> Path:
+    """Crea la tabla y el índice si faltan. Se puede llamar en cada arranque."""
+    ruta = ruta_db(db_path)
+    sql = RUTA_ESQUEMA.read_text(encoding="utf-8")
+    with conexion_db(ruta) as conexion:
+        conexion.executescript(sql)
+    return ruta
+
+
+def insertar_medicion(
+    temperatura: float,
+    humedad: float,
+    medida_en: str | datetime,
+    recibida_en: str | datetime | None = None,
+    db_path: str | os.PathLike | None = None,
+) -> int:
+    """Inserta una medición validada y devuelve su id.
+
+    La escritura usa SQL parametrizado dentro de una transacción. Si
+    ``recibida_en`` se omite, se genera con el instante UTC actual.
+    """
+    temperatura_validada = _validar_numero(temperatura, "temperatura")
+    humedad_validada = _validar_numero(humedad, "humedad")
+    if not 0 <= humedad_validada <= 100:
+        raise ValueError("humedad debe estar entre 0 y 100")
+    medida_validada = _normalizar_utc(medida_en, "medida_en")
+    recibida_validada = (
+        ahora_utc()
+        if recibida_en is None
+        else _normalizar_utc(recibida_en, "recibida_en")
+    )
+
+    with conexion_db(db_path) as conexion, conexion:
+        cursor = conexion.execute(
+            """
+            INSERT INTO mediciones (temperatura, humedad, medida_en, recibida_en)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                temperatura_validada,
+                humedad_validada,
+                medida_validada,
+                recibida_validada,
+            ),
+        )
+        return int(cursor.lastrowid)
+
+
+def ahora_utc() -> str:
+    """Instante actual en UTC con formato ISO 8601 terminado en ``Z``."""
+    return _formatear_utc(datetime.now(timezone.utc))
+
+
+def _validar_numero(valor: object, campo: str) -> float:
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        raise ValueError(f"{campo} es obligatorio y debe ser numérico")
+    numero = float(valor)
+    if not math.isfinite(numero):
+        raise ValueError(f"{campo} debe ser un número finito")
+    return numero
+
+
+def _normalizar_utc(valor: object, campo: str) -> str:
+    if isinstance(valor, datetime):
+        instante = valor
+    elif isinstance(valor, str) and valor.strip():
+        texto = valor.strip()
+        if texto.endswith("Z"):
+            texto = texto[:-1] + "+00:00"
+        try:
+            instante = datetime.fromisoformat(texto)
+        except ValueError as error:
+            raise ValueError(f"{campo} debe ser una fecha ISO 8601") from error
+    else:
+        raise ValueError(f"{campo} es obligatorio y debe ser una fecha ISO 8601")
+
+    if instante.tzinfo is None:
+        raise ValueError(f"{campo} debe incluir zona horaria UTC")
+    return _formatear_utc(instante)
+
+
+def _formatear_utc(instante: datetime) -> str:
+    return instante.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
