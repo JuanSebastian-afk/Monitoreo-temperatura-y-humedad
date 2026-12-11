@@ -21,7 +21,7 @@ ZONA_BOGOTA = ZoneInfo("America/Bogota")
 
 
 def crear_app(db_path: str | Path | None = None) -> Flask:
-    """Crea la aplicación, inicializa el esquema y registra POST /mediciones."""
+    """Crea la aplicación, inicializa el esquema y registra los endpoints."""
     app = Flask(__name__)
     app.config["DB_PATH"] = database.ruta_db(db_path)
     database.inicializar_db(app.config["DB_PATH"])
@@ -61,6 +61,19 @@ def crear_app(db_path: str | Path | None = None) -> Flask:
             ),
             201,
         )
+
+    @app.get("/mediciones/ultima")
+    def obtener_ultima_medicion():
+        try:
+            ultima = database.consultar_ultima(db_path=app.config["DB_PATH"])
+        except (sqlite3.Error, OSError):
+            app.logger.exception("No se pudo consultar la ultima medicion")
+            return jsonify({"error": "no se pudo consultar la ultima medicion"}), 500
+
+        if ultima is None:
+            return jsonify({"error": "no hay mediciones registradas"}), 404
+
+        return jsonify(ultima), 200
 
     @app.get("/mediciones")
     def listar_mediciones():
