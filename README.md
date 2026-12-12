@@ -530,8 +530,9 @@ Revisión esperada:
 - Vista de historial sin ventana ni servidor real: varias filas, historial vacío y error de conexión.
 - Caja negra: POST válido/inválido, última lectura, historial vacío, filtros y persistencia tras reinicio.
 - Integración con simulador y hardware real; desconexión, recuperación y actualización de GUI.
-- Comando previsto: `python -m unittest discover -s tests -v`.
-- GitHub Actions previsto para ejecutar pruebas sin hardware en los PR; aún no existe workflow.
+- Comando: `python -m unittest discover -s tests -v`.
+- GitHub Actions: `.github/workflows/pruebas.yml` se ejecuta en cada PR hacia `dev`, instala Flask, `tzdata`, Matplotlib y `requests`, usa una SQLite temporal y falla de forma visible si no descubre ninguna prueba. No instala GrovePi ni depende de la Pi.
+- Resultado del workflow: [GitHub Actions — Pruebas](https://github.com/JuanSebastian-afk/Monitoreo-temperatura-y-humedad/actions/workflows/pruebas.yml).
 
 ## Gestión del proyecto
 
@@ -567,6 +568,64 @@ git push -u origin feature/MDS-40-filtros-fecha
 ```
 
 Abrir PR hacia dev, revisar y probar antes de integrar. Para cada entrega, PR de dev hacia main. No trabajar directamente en main. Usar claves MDS-XX en ramas, commits y títulos de PR. La vinculación automática requiere autorizar GitHub for Atlassian; los enlaces por sí solos no confirman la integración.
+
+### Rama compartida por HU y PR hacia `dev`
+
+Pasos que faltaban para integrar una HU sin duplicar ramas:
+
+1. El coordinador parte de `origin/dev` actualizado y publica una sola rama por HU:
+   ```bash
+   git fetch origin
+   git switch --no-track -c chore/MDS-7-integracion-github origin/dev
+   git push -u origin chore/MDS-7-integracion-github
+   ```
+2. Los colaboradores recuperan la misma rama; no crean otra para su subtarea:
+   ```bash
+   git fetch origin
+   git switch --track origin/chore/MDS-7-integracion-github
+   git pull --ff-only
+   ```
+3. Cada subtarea hace commits pequeños con la clave de la HU y, si aplica, la de la subtarea. Separar implementación, pruebas y documentación cuando sean cambios reales.
+4. Abrir un único PR de la rama de la HU hacia `dev`. Título con la clave del padre, por ejemplo `MDS-7 Integración de GitHub`; en el cuerpo enumerar las subtareas (`MDS-XX`) y el alcance.
+5. El PR solo se acepta cuando el panel de Desarrollo de Jira y el check de CI del PR se pueden inspeccionar y están en verde. El workflow de CI lo aporta la subtarea MDS-49 (Samuel); si aún no está publicado, coordinar con Samuel y no reemplazarlo por una verificación manual.
+
+### Promoción de versión de `dev` a `main`
+
+Pasos que faltaban para cerrar una entrega:
+
+1. Confirmar que `dev` está verde y sin PR pendientes de la versión.
+2. Abrir un PR de `dev` hacia `main` con título de la versión y la clave del padre, por ejemplo `MDS-7 v1.0 Integración de GitHub`.
+3. Revisar el diff completo `dev...main`, aprobar y fusionar; no hacer push directo a `main`.
+4. Etiquetar la versión en el merge y publicar el tag:
+   ```bash
+   git switch main
+   git pull --ff-only
+   git tag -a v1.0 -m "MDS-7 v1.0"
+   git push origin v1.0
+   ```
+5. Verificar el tag y el estado de `main` con `git log --oneline --decorate -5` y dejar la evidencia en Jira.
+
+## GitHub for Atlassian: verificación
+
+Requiere tu cuenta y permisos de administración del repositorio; no se puede verificar solo con Git local.
+
+1. Autorizar la app en el repositorio correcto: GitHub → Settings → Applications → GitHub for Atlassian → Configure → seleccionar `JuanSebastian-afk/Monitoreo-temperatura-y-humedad` (no otra organización ni repositorio).
+2. En Jira, abrir MDS-7 → panel **Desarrollo** y comprobar que aparecen la rama `chore/MDS-7-integracion-github`, el commit y el PR con la clave.
+3. Evidencia real: captura del panel mostrando rama, commit y PR enlazados, más el check de CI del PR. Un enlace escrito en el README, sin el panel, no confirma la integración.
+
+Comandos para contrastar la evidencia local antes de revisar el panel:
+
+```bash
+git log --oneline --decorate -5
+git rev-parse HEAD
+git ls-remote origin 'refs/heads/chore/MDS-7-integracion-github'
+```
+
+### Vincular una clave vs. Smart Commits
+
+- **Vincular una clave**: incluir `MDS-7` (o la subtarea, p. ej. `MDS-49`) en el nombre de la rama, el mensaje de commit o el título/cuerpo del PR crea el enlace de trazabilidad en el panel de Desarrollo. No ejecuta transiciones ni registra tiempo.
+- **Smart Commits**: directivas como `#comment`, `#time 1h` o `#close` dentro del mensaje de commit ejecutan acciones en Jira (comentario, trabajo, transición) cuando la integración y la cuenta están autorizadas. Requieren que el flujo permita la transición; no se activan solo por escribir la clave.
+- Verificar ambos casos en el panel de MDS-7 con la rama, el commit y el PR reales; no asumir que la clave en el mensaje ya movió la incidencia.
 
 ## Después de git pull
 

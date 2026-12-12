@@ -1,4 +1,4 @@
-﻿"""Pruebas de integracion de la vista de historial (MDS-47)."""
+"""Pruebas de integracion de la vista de historial (MDS-47)."""
 
 import queue
 import unittest

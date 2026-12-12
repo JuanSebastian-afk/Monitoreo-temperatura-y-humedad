@@ -1,4 +1,4 @@
-﻿"""Clasificación del estado de conexión y vigencia de la última medición.
+"""Clasificación del estado de conexión y vigencia de la última medición.
 
 Reglas (MDS-29):
 - ``medida_en`` se interpreta en UTC.
